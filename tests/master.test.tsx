@@ -150,10 +150,12 @@ test('cost: each agent its own (every try summed), Master the rest, shown beside
   expect(Math.round((masterCost(run)) * 100) / 100).toBe(1.05)
   expect([money(0.004), money(1.2), money(12.34), money(123)]).toEqual(['$0.00', '$1.20', '$12.3', '$123'])
 
-  const text = panel(run, 30, 48, 40).map(l => l.map(s => s[0]).join('')).join('\n')
-  expect(text).toContain('◆ Master $1.05')
-  expect(text).toContain('total $2.50')
-  expect(text).toMatch(/Nova\s+\$1\.20/)
-  expect(text).toMatch(/Pixel\s+\$0\.25/)
+  const rows = panel(run, 30, 48, 40).map(l => l.map(s => s[0]).join(''))
+  expect(rows.join('\n')).toContain('👑 Master $1.05')
+  expect(rows.join('\n')).toContain('total $2.50')
+  // The agent row is the one carrying both the name and a cost.
+  const costRow = (name: string) => rows.find(r => r.includes(name) && r.includes('$')) ?? ''
+  expect(costRow('Nova')).toContain('$1.20')
+  expect(costRow('Pixel')).toContain('$0.25')
   for (const l of panel(run, 30, 48, 40)) expect([...l.map(s => s[0]).join('')].length).toBeLessThanOrEqual(64)
 })

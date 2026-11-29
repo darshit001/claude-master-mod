@@ -1,4 +1,4 @@
-// The panel's drawing as rows of colored text: the braille map, the tree, the band.
+// The panel's drawing as rows of colored text: the command tree, the agent rows, the band.
 import type { Run, Task } from '../types'
 import { masterCost, masterStatus, money, taskCost, totalCost } from './logic'
 
@@ -10,9 +10,12 @@ export const C = {
   ok: '#6fd39a', run: '#5fd7e0', fix: '#f2b84b', fail: '#ff6b6b', rev: '#f5f5f7',
   text: '#d6d6dc', dim: '#7a7a86', wire: '#4a4a58', add: '#6fd39a', del: '#ff6b6b', cost: '#e8c872',
 } as const
-const MARK = { opus: '███', sonnet: '▓▓ ', haiku: '░  ' } as const
-const EFFORT = { high: '▮▮▮', medium: '▮▮▯', low: '▮▯▯' } as const
-const SPIN = '⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏'
+
+/* ---------- emoji vocabulary ---------- */
+const ROBOT = '🤖'
+const CROWN = '👑'
+const MODEL_NAME = { opus: 'Opus', sonnet: 'Sonnet', haiku: 'Haiku' } as const
+const STATE = { wait: '⏳', run: '⚡', review: '🔍', fix: '🔁', done: '✅', fail: '❌' } as const
 export const PULSE_MS = 900
 
 const len = (s: string) => [...s].length
@@ -29,17 +32,27 @@ export const fmt = (ms: number) => {
   const s = Math.max(0, Math.floor(ms / 1000))
   return `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, '0')}s`
 }
-const spin = (now: number) => SPIN[Math.floor(now / 90) % SPIN.length]!
 const isWorking = (t: Task) => t.status === 'run' || (t.status === 'fix' && t.verb !== null)
 const modelColor = (t: Task) => C[t.model]
 
-function icon(t: Task, now: number): Seg {
-  if (t.status === 'wait') return ['○', C.dim]
-  if (t.status === 'review') return ['◆', C.rev]
-  if (t.status === 'done') return ['✓', C.ok]
-  if (t.status === 'fail') return ['✗', C.fail]
-  if (t.status === 'fix') return [t.verb ? spin(now) : '↺', C.fix]
-  return [spin(now), C.run]
+/** A terminal draws an emoji two cells wide; a variation selector is invisible. */
+const EMOJI = /\p{Extended_Pictographic}/u
+const glyphs = (s: string) => [...s].filter(c => c !== '️')
+const cells = (s: string) => glyphs(s).reduce((n, c) => n + (EMOJI.test(c) ? 2 : 1), 0)
+
+/** The emoji for a task's state; a sent-back task that is re-running shows the work bolt. */
+function stateEmoji(t: Task): string {
+  if (t.status === 'fix') return t.verb ? STATE.run : STATE.fix
+  return STATE[t.status]
+}
+/** What Master itself is doing. */
+function masterEmoji(run: Run, status: string): string {
+  if (run.phase === 'done') return '🏁'
+  if (status.startsWith('reviewing') || status === 'final review') return STATE.review
+  if (status.startsWith('sending')) return STATE.fix
+  if (run.phase === 'planning' || status === 'starting agents') return '🧠'
+  if (status === 'waiting for go') return '✋'
+  return STATE.run
 }
 const flashing = (t: Task, now: number) =>
   t.pulse?.kind === 'sendback' && now - t.pulse.at < 1600 && Math.floor(now / 200) % 2 === 0
@@ -53,173 +66,120 @@ export function header(run: Run, now: number, cols: number): Line[] {
   const done = work.filter(t => t.status === 'done').length
   const elapsed = fmt((run.endedAt ?? now) - run.startedAt)
   const own = pad(money(masterCost(run)), 7)
-  const left = 9 + 7 + 7 + 2
   const sum = `total ${money(totalCost(run))}`
+  const prefix = cells(CROWN + ' ') + len('Master ') + 7 + cells(' ' + masterEmoji(run, status) + ' ')
+  const statusW = Math.max(8, cols - prefix - 8)
   return [
-    [['◆ Master ', C.rev, true], [own, C.cost], ['███ ▮▮▮', C.opus], ['  '], [pad(status, Math.max(8, cols - left - 9)), statusColor], [elapsed.padStart(8), C.dim]],
+    [[CROWN + ' ', C.cost], ['Master ', C.rev, true], [own, C.cost], [' ' + masterEmoji(run, status) + ' '], [pad(status, statusW), statusColor], [elapsed.padStart(8), C.dim]],
     [['▰'.repeat(Math.min(done, 12)), C.ok], ['▱'.repeat(Math.min(total - done, 12)), C.dim], [` ${done} of ${total} done  `, C.dim], [sum, C.cost, true], ['  '], [pad(run.goal, Math.max(4, cols - 30 - sum.length)), C.dim]],
   ] as Line[]
 }
 
-/* ---------- braille map: each character holds 2×4 dots ---------- */
-const BIT = [[0x01, 0x08], [0x02, 0x10], [0x04, 0x20], [0x40, 0x80]] as const
-
-class Canvas {
-  bits: Uint8Array
-  color: string[]
-  constructor(readonly cols: number, readonly rows: number) {
-    this.bits = new Uint8Array(cols * rows)
-    this.color = new Array<string>(cols * rows).fill('')
-  }
-  dot(x: number, y: number, c: string) {
-    x = Math.round(x); y = Math.round(y)
-    if (x < 0 || y < 0 || x >= this.cols * 2 || y >= this.rows * 4) return
-    const i = (y >> 2) * this.cols + (x >> 1)
-    this.bits[i]! |= BIT[y & 3]![x & 1]!
-    this.color[i] = c
-  }
-  line(x0: number, y0: number, x1: number, y1: number, c: string) {
-    const n = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0)) || 1
-    for (let k = 0; k <= n; k++) this.dot(x0 + ((x1 - x0) * k) / n, y0 + ((y1 - y0) * k) / n, c)
-  }
-  ring(cx: number, cy: number, r: number, c: string) {
-    for (let a = 0; a < 360; a += 4) this.dot(cx + r * Math.cos((a * Math.PI) / 180), cy + r * Math.sin((a * Math.PI) / 180), c)
-  }
-  disc(cx: number, cy: number, r: number, c: string) {
-    for (let y = -Math.ceil(r); y <= Math.ceil(r); y++)
-      for (let x = -Math.ceil(r); x <= Math.ceil(r); x++) if (x * x + y * y <= r * r + 1) this.dot(cx + x, cy + y, c)
-  }
-  lines(): Line[] {
-    const out: Line[] = []
-    for (let r = 0; r < this.rows; r++) {
-      const segs: [string, string][] = []
-      for (let c = 0; c < this.cols; c++) {
-        const i = r * this.cols + c
-        const b = this.bits[i]!
-        const ch = b ? String.fromCharCode(0x2800 + b) : ' '
-        const col = b ? this.color[i]! : C.dim
-        const last = segs[segs.length - 1]
-        if (last && last[1] === col) last[0] += ch
-        else segs.push([ch, col])
-      }
-      out.push(segs)
-    }
-    return out
+/* ---------- the command tree: a grid of cells, an emoji two cells wide ---------- */
+type Cell = [string, string]
+const grid = (rows: number, w: number): Cell[][] =>
+  Array.from({ length: rows }, () => Array.from({ length: w }, () => [' ', ''] as Cell))
+function put(g: Cell[][], r: number, c: number, text: string, col: string) {
+  const w = g[0]!.length
+  for (const ch of glyphs(text)) {
+    if (c < 0 || c >= w) return
+    const wide = EMOJI.test(ch)
+    g[r]![c] = [ch, col]
+    if (wide && c + 1 < w) g[r]![c + 1] = ['', col]
+    c += wide ? 2 : 1
   }
 }
-
-function along(pts: readonly (readonly [number, number])[], f: number): [number, number] {
-  const segs: number[] = []
-  let total = 0
-  for (let k = 1; k < pts.length; k++) {
-    const l = Math.hypot(pts[k]![0] - pts[k - 1]![0], pts[k]![1] - pts[k - 1]![1])
-    segs.push(l); total += l
+const gridRows = (g: Cell[][]): Line[] => g.map(row => {
+  const segs: [string, string][] = []
+  for (const [ch, col] of row) {
+    const last = segs[segs.length - 1]
+    if (last && last[1] === col) last[0] += ch
+    else segs.push([ch, col])
   }
-  let d = f * total
-  for (let k = 0; k < segs.length; k++) {
-    const a = pts[k]!, b = pts[k + 1]!
-    if (d <= segs[k]! || k === segs.length - 1) {
-      const u = segs[k] ? Math.min(1, d / segs[k]!) : 0
-      return [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u]
-    }
-    d -= segs[k]!
-  }
-  return [pts[0]![0], pts[0]![1]]
-}
+  return segs.map(([t, c]) => [t, c || C.dim] as Seg)
+})
 
-export const MAP_ROWS = 10
-/** The map, the agents' names under their rings, and how many agents did not fit. */
+export const MAP_ROWS = 7
+/** Master crowned at the top, each agent a robot on its branch, the task sliding down. */
 export function map(run: Run, now: number, cols: number, motion = true): Line[] {
-  const width = Math.min(cols, 64)
-  const fit = Math.max(1, Math.floor(width / 7))
+  const width = Math.min(cols, 60)
+  const MX = Math.floor(width / 2)
+  if (!run.tasks.length) {
+    const g = grid(1, width)
+    put(g, 0, MX - 1, CROWN, C.cost)
+    return gridRows(g)
+  }
+  const fit = Math.max(1, Math.floor(width / 8))
   const shown = run.tasks.slice(0, fit)
-  const cv = new Canvas(width, MAP_ROWS)
-  const W = width * 2
-  const MX = Math.round(W / 2), MY = 5, MR = 4.5, BUS = 17, AY = 32, AR = 4
-  const slotX = shown.map((_, k) => Math.round(((k + 0.5) * W) / shown.length))
-  const path = (k: number) => [[MX, MY + MR + 1], [MX, BUS], [slotX[k]!, BUS], [slotX[k]!, AY - AR - 1]] as const
-  const beat = motion && Math.floor(now / 250) % 2 === 0 ? 0.8 : 0
+  const n = shown.length
+  const slotX = shown.map((_, k) => Math.round(((k + 0.5) * width) / n))
+  const g = grid(MAP_ROWS, width)
 
-  if (shown.length) cv.line(MX, MY + MR + 1, MX, BUS, C.wire)
-  shown.forEach((t, k) => {
-    const p = path(k)
-    const lit = t.status === 'run' ? modelColor(t) : t.status === 'fix' ? C.fix : C.wire
-    for (let s = 2; s < p.length; s++) cv.line(p[s - 1]![0], p[s - 1]![1], p[s]![0], p[s]![1], lit)
-    cv.line(p[1]![0], p[1]![1], p[2]![0], p[2]![1], C.wire)
-  })
+  put(g, 0, MX - 1, CROWN, C.cost)
+  put(g, 1, MX, '│', C.wire)
+  const lo = Math.min(...slotX, MX), hi = Math.max(...slotX, MX)
+  for (let c = lo; c <= hi; c++) put(g, 2, c, '─', C.wire)
+  put(g, 2, lo, '┌', C.wire); put(g, 2, hi, '┐', C.wire)
+  put(g, 2, MX, lo === MX ? '├' : hi === MX ? '┤' : '┴', C.wire)
+
   shown.forEach((t, k) => {
     const x = slotX[k]!
-    if (t.status === 'done') return cv.disc(x, AY, AR, modelColor(t))
-    if (t.status === 'fail') { cv.ring(x, AY, AR, C.fail); cv.line(x - 2, AY - 2, x + 2, AY + 2, C.fail); cv.line(x - 2, AY + 2, x + 2, AY - 2, C.fail); return }
-    const c = t.status === 'fix' ? C.fix : t.status === 'review' ? C.rev : t.status === 'wait' ? C.dim : modelColor(t)
-    const working = isWorking(t)
-    cv.ring(x, AY, AR + (working ? beat : 0), c)
-    if (t.status !== 'wait') cv.dot(x, AY, c)
-    if (working && motion) { const a = now / 160; cv.dot(x + (AR + 2.2) * Math.cos(a), AY + (AR + 2.2) * Math.sin(a), c) }
+    const lit = t.status === 'run' ? modelColor(t) : t.status === 'fix' ? C.fix : C.wire
+    put(g, 2, x, x === MX ? '┼' : x === lo ? '┌' : x === hi ? '┐' : '┬', lit)
+    put(g, 3, x, '│', lit)
+    put(g, 4, x - 1, ROBOT, C.text)
+    const nameColor = flashing(t, now) ? C.fix : t.status === 'wait' ? C.dim : modelColor(t)
+    const nm = [...t.name].slice(0, 7).join('')
+    put(g, 5, x - Math.floor(nm.length / 2), nm, nameColor)
+    const usd = taskCost(run, t)
+    const badge = stateEmoji(t) + (t.status === 'wait' || !t.agentIds.length ? '' : ' ' + money(usd))
+    put(g, 6, x - Math.floor(cells(badge) / 2), badge, t.status === 'wait' ? C.dim : C.cost)
   })
-  const status = masterStatus(run)
-  if (run.phase === 'done') cv.disc(MX, MY, MR, C.rev)
-  else {
-    const reviewing = status.startsWith('reviewing') || status === 'final review'
-    cv.ring(MX, MY, MR + (reviewing ? beat : 0), status.startsWith('sending') ? C.fix : C.rev)
-    cv.dot(MX, MY, C.rev)
-    if (run.phase === 'planning' && motion)
-      for (let k = 0; k < 3; k++) { const a = now / 250 + k * 2.09; cv.dot(MX + (MR + 2.5) * Math.cos(a), MY + (MR + 2.5) * Math.sin(a), C.opus) }
-  }
+
   if (motion) shown.forEach((t, k) => {
     if (!t.pulse) return
     const f = (now - t.pulse.at) / PULSE_MS
     if (f < 0 || f > 1) return
-    const color = t.pulse.kind === 'out' ? modelColor(t) : t.pulse.kind === 'back' ? C.rev : t.pulse.kind === 'sendback' ? C.fix : C.ok
-    const [x, y] = along(path(k), t.pulse.kind === 'back' ? 1 - f : f)
-    cv.disc(x, y, 1, color)
+    const emoji = t.pulse.kind === 'out' ? '📨' : t.pulse.kind === 'back' ? '📦' : t.pulse.kind === 'sendback' ? STATE.fix : STATE.done
+    const x = slotX[k]!, step = x > MX ? 1 : -1
+    const path: [number, number][] = [[1, MX]]
+    for (let c = MX; c !== x; c += step) path.push([2, c])
+    path.push([2, x], [3, x])
+    const frac = t.pulse.kind === 'back' ? 1 - f : f
+    const [r, c] = path[Math.min(path.length - 1, Math.floor(frac * path.length))]!
+    put(g, r, c - 1, emoji, C.text)
   })
-
-  // names centered under their rings
-  const label: [string, string][] = Array.from({ length: width }, () => [' ', C.dim])
-  shown.forEach((t, k) => {
-    const color = flashing(t, now) ? C.fix : t.status === 'wait' ? C.dim : t.status === 'done' ? modelColor(t) : t.status === 'fix' ? C.fix : t.status === 'fail' ? C.fail : C.text
-    const text = t.tries > 1 && t.status !== 'done' ? `${t.name}↺` : t.name
-    const name = [...text].slice(0, 7)
-    const start = Math.round(slotX[k]! / 2) - Math.floor(name.length / 2)
-    name.forEach((ch, i) => { if (start + i >= 0 && start + i < width) label[start + i] = [ch, color] })
-  })
-  const labelLine: [string, string][] = []
-  for (const [ch, col] of label) {
-    const last = labelLine[labelLine.length - 1]
-    if (last && last[1] === col) last[0] += ch
-    else labelLine.push([ch, col])
-  }
-  const out = [...cv.lines(), labelLine]
+  const out = gridRows(g)
   const more = run.tasks.length - shown.length
   if (more > 0) out.push([[`+${more} more below`, C.dim]])
   return out
 }
 
-/* ---------- the tree of agents ---------- */
+/* ---------- the agent rows ---------- */
 export function tree(run: Run, now: number, cols: number): Line[] {
   const out: Line[] = []
-  const taskW = Math.max(8, Math.min(18, cols - 40))
-  run.tasks.forEach((t, i) => {
-    const last = i === run.tasks.length - 1
-    const stem = last ? '└─ ' : '├─ ', cont = last ? '   ' : '│  '
-    const nameColor = flashing(t, now) ? C.fix : t.status === 'wait' ? C.dim : C.text
-    const dur = t.status === 'done' && t.startedAt !== null && t.endedAt !== null ? fmt(t.endedAt - t.startedAt).padStart(8) : ''
+  const taskW = Math.max(8, Math.min(16, cols - 40))
+  run.tasks.forEach(t => {
+    const nameColor = flashing(t, now) ? C.fix : t.status === 'wait' ? C.dim : modelColor(t)
+    const dur = t.status === 'done' && t.startedAt !== null && t.endedAt !== null ? fmt(t.endedAt - t.startedAt).padStart(7) : ''
     const usd = taskCost(run, t)
-    out.push([[stem, C.dim], icon(t, now), [' '], [pad(t.name, 7), nameColor, t.status !== 'done' && t.status !== 'wait'],
+    out.push([
+      [stateEmoji(t) + ' '],
+      [pad(t.name, 6), nameColor, isWorking(t)],
+      [pad(MODEL_NAME[t.model], 7), modelColor(t)],
+      [pad(t.title, taskW), t.status === 'wait' ? C.dim : C.text],
       [pad(t.agentIds.length ? money(usd) : '', 7), C.cost],
-      [pad(t.title, taskW), t.status === 'wait' ? C.dim : C.text], [MARK[t.model], modelColor(t)], [' '], [EFFORT[t.effort], modelColor(t)],
-      ['  ' + t.priority, C.dim], [dur, C.dim]])
-    const sub = cont + '    '
+      t.status === 'done' ? [dur, C.dim] : ['  ' + t.priority, C.dim],
+    ])
     if (isWorking(t)) {
       const what = t.file ? (t.verb === 'running' ? t.file : base(t.file)) : ''
-      out.push([[sub, C.dim], [(t.verb ?? 'working') + ' ', C.dim], [pad(tail(what, Math.max(6, cols - 26)), Math.max(6, cols - 26)), C.text],
+      out.push([['   📄 ', C.dim], [pad(tail(what, Math.max(6, cols - 26)), Math.max(6, cols - 26)), C.text],
         ...(t.adds || t.dels ? [['+' + t.adds, C.add] as Seg, [' '] as Seg, ['−' + t.dels, C.del] as Seg] : [])])
     }
-    if (t.status === 'review') out.push([[sub, C.dim], ['◆ Master is checking', C.rev]])
+    if (t.status === 'review') out.push([['   🔍 ', C.dim], ['Master is checking', C.rev]])
     if ((t.status === 'fix' || t.status === 'fail') && t.note)
-      out.push([[sub, C.dim], [t.status === 'fail' ? `✗ gave up after ${t.tries}: ` : `↑ sent back, try ${t.tries}/3: `, t.status === 'fail' ? C.fail : C.fix], [t.note, C.text]])
-    if (t.status === 'done' && t.tries > 1) out.push([[sub, C.dim], [`fixed on try ${t.tries}`, C.dim]])
+      out.push([['   ' + (t.status === 'fail' ? STATE.fail : STATE.fix) + ' ', C.dim], [t.status === 'fail' ? `gave up after ${t.tries}: ` : `sent back, try ${t.tries}/3: `, t.status === 'fail' ? C.fail : C.fix], [t.note, C.text]])
+    if (t.status === 'done' && t.tries > 1) out.push([['      ', C.dim], [`fixed on try ${t.tries}`, C.dim]])
   })
   return out
 }
@@ -227,14 +187,14 @@ export function tree(run: Run, now: number, cols: number): Line[] {
 export function logLines(run: Run, count: number): Line[] {
   return run.log.slice(-count).map((l, i, all) => {
     const latest = i === all.length - 1
-    return [['Master › ', latest ? C.rev : C.dim, latest], [l.text, latest ? C.text : C.dim]] as Line
+    return [[CROWN + ' ', latest ? C.rev : C.dim], [l.text, latest ? C.text : C.dim]] as Line
   })
 }
 
-/** The whole panel, cut to the rows it has. The tree gives way first, then the log. */
+/** The whole panel, cut to the rows it has. The rows give way first, then the log. */
 export function panel(run: Run | null, now: number, cols: number, rows: number, motion = true): Line[] {
   if (!run) return [
-    [['◆ Master', C.rev, true]], [],
+    [[CROWN + ' Master', C.rev, true]], [],
     [['No run yet.', C.text]],
     [['Type ', C.dim], ['/master <task>', C.text], [' to start one.', C.dim]], [],
     [['Master plans it, waits for your go,', C.dim]],
@@ -246,30 +206,30 @@ export function panel(run: Run | null, now: number, cols: number, rows: number, 
   const body = tree(run, now, cols)
   const room = Math.max(0, rows - top.length - logs.length - 2)
   const cut = body.length > room ? [...body.slice(0, Math.max(0, room - 1)), [[`… ${body.length - room + 1} more rows`, C.dim]] as Line] : body
-  return [...top, ...cut, [], [['─'.repeat(Math.min(cols, 64)), C.wire]], ...logs]
+  return [...top, ...cut, [], [['─'.repeat(Math.min(cols, 60)), C.wire]], ...logs]
 }
 
 /** One line above the prompt, for when the panel is hidden. */
 export function band(run: Run, now: number, cols: number): Line {
   const work = run.tasks.filter(t => t.name !== 'Atlas' || run.tasks.length === 1)
   const done = work.filter(t => t.status === 'done').length
-  const segs: Seg[] = [['◆ Master ', C.rev, true], [money(totalCost(run)) + '  ', C.cost]]
-  if (run.phase === 'planning') segs.push([spin(now) + ' planning ', C.opus], [run.goal, C.dim])
-  else if (run.phase === 'awaiting') segs.push([`Plan ready: ${work.length} tasks. `, C.text], ['Type go to start.', C.fix, true])
-  else if (run.phase === 'done') segs.push([`Done in ${fmt((run.endedAt ?? now) - run.startedAt)}. `, C.ok], [`${done} approved, ${run.tasks.filter(t => t.tries > 1).length} sent back, ${run.tasks.filter(t => t.status === 'fail').length} failed`, C.dim])
+  const segs: Seg[] = [[CROWN + ' ', C.cost], ['Master ', C.rev, true], [money(totalCost(run)) + '  ', C.cost]]
+  if (run.phase === 'planning') segs.push(['🧠 planning ', C.opus], [run.goal, C.dim])
+  else if (run.phase === 'awaiting') segs.push([`✋ Plan ready: ${work.length} tasks. `, C.text], ['Type go to start.', C.fix, true])
+  else if (run.phase === 'done') segs.push([`🏁 Done in ${fmt((run.endedAt ?? now) - run.startedAt)}. `, C.ok], [`${done} approved, ${run.tasks.filter(t => t.tries > 1).length} sent back, ${run.tasks.filter(t => t.status === 'fail').length} failed`, C.dim])
   else {
     segs.push(['▰'.repeat(Math.min(done, 10)), C.ok], ['▱'.repeat(Math.min(Math.max(0, work.length - done), 10)), C.dim], [` ${done}/${work.length}  `, C.dim])
     for (const t of run.tasks) {
-      if (t.status === 'review') segs.push(['◆ ' + t.name + ' review  ', C.rev])
-      else if (t.status === 'fix' && !t.verb) segs.push(['↺ ' + t.name + ' sent back  ', C.fix])
-      else if (isWorking(t)) segs.push([spin(now) + ' ' + t.name + ' ', modelColor(t)], [money(taskCost(run, t)) + ' ', C.cost], [(t.file ? base(t.file) : t.verb ?? '') + '  ', C.dim])
+      if (t.status === 'review') segs.push([STATE.review + ' ' + t.name + ' review  ', C.rev])
+      else if (t.status === 'fix' && !t.verb) segs.push([STATE.fix + ' ' + t.name + ' sent back  ', C.fix])
+      else if (isWorking(t)) segs.push([STATE.run + ' ' + t.name + ' ', modelColor(t)], [money(taskCost(run, t)) + ' ', C.cost], [(t.file ? base(t.file) : t.verb ?? '') + '  ', C.dim])
     }
   }
-  // keep to the width
+  // keep to the width, counting an emoji as two cells
   let used = 0
   const out: Seg[] = []
   for (const s of segs) {
-    const n = len(s[0])
+    const n = cells(s[0])
     if (used + n > cols) { out.push([pad(s[0], Math.max(0, cols - used)), s[1], s[2]]); break }
     out.push(s); used += n
   }

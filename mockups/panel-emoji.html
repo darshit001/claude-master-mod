@@ -1,0 +1,330 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Master panel: the design</title>
+<style>
+  :root {
+    --page: #e9e7e2; --ink: #1d1d1f; --muted: #5c5c62;
+    --term: #1e1e1e; --pane: #181818; --line: #2b2b2b;
+    --fg: #d4d4d4; --dim: #6f7680; --wire: #4b5563;
+    --opus: #c4a7ff; --sonnet: #7cc0ff; --haiku: #b8bcc6;
+    --done: #73d99f; --run: #5fd7e0; --fix: #f6c25b; --fail: #ff7b7b; --rev: #ffffff; --cost: #e8c872;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page); color: var(--ink); font: 16px/1.55 "Segoe UI", system-ui, sans-serif; }
+  .wrap { max-width: 1240px; margin: 0 auto; padding: 0 24px; }
+  header.wrap { padding-top: 40px; }
+  h1 { font-size: 28px; font-weight: 650; margin: 0 0 6px; letter-spacing: -0.01em; }
+  header p { margin: 0; color: var(--muted); max-width: 76ch; }
+  .controls { position: sticky; top: 0; z-index: 5; background: var(--page); border-bottom: 1px solid #d3d0c8; margin-top: 20px; }
+  .controls .wrap { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; padding-top: 12px; padding-bottom: 12px; }
+  button { font: inherit; font-size: 14px; border: 1px solid #c4c0b6; background: #f6f5f2; color: var(--ink); border-radius: 6px; padding: 5px 12px; cursor: pointer; }
+  button:hover { background: #fff; }
+  button:focus-visible, input:focus-visible { outline: 2px solid #2d6cdf; outline-offset: 2px; }
+  button[aria-pressed="true"], .moments button.now { background: var(--ink); color: var(--page); border-color: var(--ink); }
+  #play { min-width: 76px; font-weight: 600; }
+  .speed { display: flex; gap: 4px; }
+  #scrub { flex: 1 1 220px; accent-color: var(--ink); }
+  #clock { font: 14px Consolas, monospace; color: var(--muted); min-width: 70px; text-align: right; }
+  .moments { display: flex; flex-wrap: wrap; gap: 6px; width: 100%; }
+  .moments button { font-size: 13px; padding: 3px 10px; }
+
+  section.wrap { margin-top: 30px; margin-bottom: 56px; }
+  .term { background: var(--term); border-radius: 8px; overflow: hidden; box-shadow: 0 18px 40px -24px #0008; }
+  .bar { height: 32px; display: flex; align-items: center; gap: 18px; padding: 0 14px; background: #252526; color: #9da1a6; font: 12px "Segoe UI", sans-serif; }
+  .bar b { color: #e7e7e7; font-weight: 500; border-bottom: 1px solid #e7e7e7; padding-bottom: 6px; margin-top: 6px; }
+  .split { display: grid; grid-template-columns: 1fr 56ch; height: 580px; }
+  .mono { font-family: Consolas, "Courier New", monospace; font-size: 14px; }
+  .chat { color: var(--fg); padding: 14px 16px; line-height: 1.45; border-right: 1px solid var(--line); display: flex; flex-direction: column; justify-content: flex-end; white-space: pre-wrap; overflow: hidden; }
+  .pane { background: var(--pane); color: var(--fg); padding: 12px 14px; overflow: hidden; white-space: pre; line-height: 1.5; }
+  .e { display: inline-block; width: 2ch; text-align: center; font-family: "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", sans-serif; font-size: 13px; line-height: 1; }
+
+  .o{color:var(--opus)} .s{color:var(--sonnet)} .h{color:var(--haiku)}
+  .ok{color:var(--done)} .run{color:var(--run)} .fix{color:var(--fix)} .bad{color:var(--fail)} .rev{color:var(--rev)}
+  .d{color:var(--dim)} .w{color:var(--wire)} .b{color:#fff;font-weight:700} .m{color:#fff;font-weight:700}
+  .add{color:var(--done)} .del{color:var(--fail)} .cost{color:var(--cost)}
+  .inv{background:var(--fix);color:#1a1a21;font-weight:700}
+  .cur{background:var(--fg);color:var(--term)}
+  .bo{color:var(--opus);font-weight:700} .bs{color:var(--sonnet);font-weight:700} .bh{color:var(--haiku);font-weight:700}
+
+  @media (max-width: 980px) {
+    .split { grid-template-columns: 1fr; height: auto; }
+    .chat { height: 180px; border-right: 0; border-bottom: 1px solid var(--line); }
+    .pane { overflow-x: auto; min-height: 520px; }
+  }
+</style>
+</head>
+<body>
+<header class="wrap">
+  <h1>Master panel: the design</h1>
+  <p>Master is crowned at the top. Each agent is a robot 🤖 on its own branch, told apart by its name. A 📨 slides down the branch when Master hands out a task, 📦 comes back up when the agent reports, and 🔁 drops down when work is sent back. No color dots: the model is spelled out in each row (Opus, Sonnet, Haiku). Drawn the way your VS Code terminal draws it.</p>
+</header>
+<div class="controls"><div class="wrap">
+  <button id="play" type="button">Pause</button>
+  <button id="restart" type="button">Restart</button>
+  <div class="speed" role="group" aria-label="Speed">
+    <button type="button" data-speed="0.5">0.5×</button>
+    <button type="button" data-speed="1" aria-pressed="true">1×</button>
+    <button type="button" data-speed="2">2×</button>
+  </div>
+  <input id="scrub" type="range" min="0" max="31" step="0.05" value="0" aria-label="Timeline">
+  <span id="clock">0m 00s</span>
+  <div class="moments" id="moments"></div>
+</div></div>
+
+<section class="wrap">
+  <div class="term"><div class="bar"><span>PROBLEMS</span><span>OUTPUT</span><b>TERMINAL</b><span>PORTS</span></div>
+    <div class="split"><div class="chat mono" data-chat></div><div class="pane mono" id="p1"></div></div></div>
+</section>
+
+<script>
+/* ---------- the run (seconds at 1×) ---------- */
+const END = 31, DONE_AT = 28, SCALE = 9;
+const MODELS = { o: ['███', 'Opus'], s: ['▓▓ ', 'Sonnet'], h: ['░  ', 'Haiku'] };
+const EFFORT = { 3: '▮▮▮', 2: '▮▮▯', 1: '▮▯▯' };
+const RATE = { o: 0.046, s: 0.013, h: 0.002 };   // demo dollars per second of work
+const money = u => u >= 10 ? '$' + u.toFixed(1) : '$' + u.toFixed(2);
+const AGENTS = [
+  { name: 'Atlas', task: 'plan', model: 'o', effort: 3, pri: '', files: ['docs/superpowers/plans/jobs-page.md'],
+    kf: [[2, 'run'], [5.2, 'review'], [6, 'done']] },
+  { name: 'Nova', task: 'DB schema', model: 'o', effort: 3, pri: 'P1', files: ['supabase/migrations/0012_jobs.sql', 'src/lib/jobs/types.ts'],
+    kf: [[6.2, 'wait'], [10.5, 'run'], [14, 'review'], [15, 'done']] },
+  { name: 'Echo', task: 'API route', model: 's', effort: 2, pri: 'P1', files: ['src/app/api/jobs/route.ts', 'src/lib/jobs/query.ts'],
+    fixFiles: ['src/lib/auth/guard.ts', 'src/app/api/jobs/route.ts'], note: 'no auth check on POST',
+    kf: [[6.6, 'wait'], [15, 'run'], [19, 'review'], [20, 'fix'], [23, 'review'], [24, 'done']] },
+  { name: 'Pixel', task: 'job card UI', model: 's', effort: 2, pri: 'P2', files: ['src/components/jobs/JobCard.tsx', 'src/components/jobs/JobList.tsx', 'src/app/jobs/page.tsx'],
+    kf: [[7.0, 'wait'], [10.5, 'run'], [21, 'review'], [22, 'done']] },
+  { name: 'Quill', task: 'README', model: 'h', effort: 1, pri: 'P3', files: ['README.md'],
+    kf: [[7.4, 'wait'], [24, 'run'], [26, 'review'], [26.5, 'done']] },
+];
+const MASTER_STATUS = [
+  [0, 'idle'], [1.4, 'planning'], [6, 'splitting into tasks'], [8, 'waiting for go'],
+  [10.5, 'running 2 agents'], [14, 'reviewing Nova'], [15, 'running 2 agents'],
+  [19, 'reviewing Echo'], [20, 'sent Echo back'], [21, 'reviewing Pixel'], [22, 'running Echo'],
+  [23, 'reviewing Echo'], [24, 'running Quill'], [26, 'reviewing Quill'], [27, 'final review'], [DONE_AT, 'done'],
+];
+const MASTER_LOG = [
+  [0, 'Type /master and a task to start.'], [1.4, 'Planning with superpowers.'],
+  [6, 'Plan ready: 4 tasks.'], [8, 'Type go to start, or change a task.'],
+  [10.5, 'Started Nova and Pixel.'], [15, 'Nova approved. Started Echo.'],
+  [20, 'Echo sent back: no auth check on POST.'], [22, 'Pixel approved.'],
+  [24, 'Echo approved on try 2. Started Quill.'], [26.5, 'Quill approved.'],
+  [DONE_AT, 'All tasks done. Summary in chat.'],
+];
+const CHAT = [
+  { t: 0.2, type: 1.0, text: '> /master build the jobs page', cls: 'b' },
+  { t: 1.4, text: '● Skill(superpowers:writing-plans)', cls: 'd' },
+  { t: 2.0, text: '● Agent(Atlas: plan)  Opus, high', cls: 'o' },
+  { t: 6.2, text: '  ⎿ 4 tasks, saved to docs/superpowers/plans/jobs-page.md', cls: 'd' },
+  { t: 8.0, text: 'Master: plan ready.', cls: 'b' },
+  { t: 8.1, text: '  P1 Nova   DB schema     Opus, high', cls: '' },
+  { t: 8.2, text: '  P1 Echo   API route     Sonnet, medium', cls: '' },
+  { t: 8.3, text: '  P2 Pixel  job card UI   Sonnet, medium', cls: '' },
+  { t: 8.4, text: '  P3 Quill  README        Haiku, low', cls: '' },
+  { t: 8.5, text: 'Type go to start, or change a task.', cls: 'd' },
+  { t: 9.0, type: 0.5, text: '> go', cls: 'b' },
+  { t: 10.5, text: '● Agent(Nova: DB schema)  Opus, high', cls: 'o' },
+  { t: 10.6, text: '● Agent(Pixel: job card UI)  Sonnet, medium', cls: 's' },
+  { t: 15.0, text: '● Agent(Echo: API route)  Sonnet, medium', cls: 's' },
+  { t: 20.0, text: '  ⎿ Master sent Echo back: no auth check on POST', cls: 'fix' },
+  { t: 24.0, text: '● Agent(Quill: README)  Haiku, low', cls: 'h' },
+  { t: DONE_AT, text: 'Master: done in 4m 12s.', cls: 'b' },
+  { t: DONE_AT + .3, text: '  ✓ Nova   jobs table and types', cls: 'ok' },
+  { t: DONE_AT + .5, text: '  ✓ Pixel  job card and job list', cls: 'ok' },
+  { t: DONE_AT + .7, text: '  ✓ Echo   API route, fixed on try 2', cls: 'ok' },
+  { t: DONE_AT + .9, text: '  ✓ Quill  README section', cls: 'ok' },
+  { t: DONE_AT + 1.1, text: '  4 reviewed, 1 sent back, 0 failed.', cls: 'd' },
+];
+const MOMENTS = [
+  [0, 'You type /master'], [1.4, 'Master plans'], [8, 'Waiting for go'], [10.5, 'Agents work'],
+  [19, 'Review finds a problem'], [20, 'Echo sent back'], [24, 'Last task'], [DONE_AT, 'Summary'],
+];
+
+/* ---------- state at time t ---------- */
+const last = (list, t) => { let v = list[0][1]; for (const [k, x] of list) if (k <= t) v = x; return v; };
+const fmt = s => `${Math.floor(s / 60)}m ${String(Math.floor(s % 60)).padStart(2, '0')}s`;
+const base = p => p.split('/').pop();
+function agentAt(a, t) {
+  let st = null, since = 0, tries = 1;
+  const firstRun = (a.kf.find(k => k[1] === 'run') || [0])[0];
+  const doneAt = (a.kf.find(k => k[1] === 'done') || [Infinity])[0];
+  for (const [k, s] of a.kf) if (k <= t) { st = s; since = k; if (s === 'fix') tries++; }
+  if (!st) return null;
+  const active = st === 'run' || st === 'fix';
+  const list = st === 'fix' ? a.fixFiles : a.files;
+  const worked = Math.max(0, Math.min(t, doneAt) - firstRun);
+  return { ...a, st, since, tries,
+    file: active ? list[Math.floor((t - since) / 1.3) % list.length] : null,
+    add: Math.floor(worked * 8.5) + (a.model === 'h' ? 3 : 6), del: Math.floor(worked * 1.6),
+    dur: fmt((doneAt - firstRun) * SCALE),
+    usd: Math.max(0, Math.min(t, doneAt) - firstRun) * RATE[a.model],
+    flash: st === 'fix' && t - since < 1.6 && Math.floor(t * 5) % 2 === 0 };
+}
+function world(t) {
+  const agents = AGENTS.map(a => agentAt(a, t));
+  const shown = agents.filter(Boolean);
+  return { t, agents, shown, status: last(MASTER_STATUS, t), log: last(MASTER_LOG, t),
+    masterUsd: Math.min(t, DONE_AT) * 0.021,
+    elapsed: fmt(Math.min(t, DONE_AT) * SCALE), done: shown.filter(a => a.st === 'done').length,
+    spin: '⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏'[Math.floor(t * 11) % 10] };
+}
+
+
+/* ---------- emoji vocabulary ---------- */
+const ROBOT = '🤖';
+const MODEL_NAME = { o: 'Opus', s: 'Sonnet', h: 'Haiku' };
+const STATE = { wait: '⏳', run: '⚡', review: '🔍', fix: '🔁', done: '✅', fail: '❌' };
+const BOLD = { o: 'bo', s: 'bs', h: 'bh' };
+const COLS = 54;
+
+/* ---------- cell widths, as a terminal counts them ---------- */
+const PICT = /\p{Extended_Pictographic}/u;
+const chars = s => Array.from(s).filter(c => c !== '️');
+const width = s => chars(s).reduce((n, c) => n + (PICT.test(c) ? 2 : 1), 0);
+const pad = (s, n) => {
+  let out = '', w = 0;
+  const over = width(s) > n;
+  for (const c of chars(s)) { const cw = PICT.test(c) ? 2 : 1; if (w + cw > n - (over ? 1 : 0)) { if (over) { out += '…'; w++; } break; } out += c; w += cw; }
+  return out + ' '.repeat(Math.max(0, n - w));
+};
+const padL = (s, n) => ' '.repeat(Math.max(0, n - width(s))) + s;
+const segW = segs => segs.reduce((n, [x]) => n + width(x), 0);
+const esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+const wrapEmoji = s => esc(s).replace(/\p{Extended_Pictographic}️?/gu, m => `<span class="e">${m}</span>`);
+const html = segs => segs.map(([x, c]) => c ? `<span class="${c}">${wrapEmoji(x)}</span>` : wrapEmoji(x)).join('');
+const working = a => a.st === 'run' || a.st === 'fix';
+const total = w => w.masterUsd + w.shown.reduce((n, a) => n + a.usd, 0);
+const masterIcon = w => w.status === 'done' ? '🏁' : w.status.startsWith('reviewing') || w.status === 'final review' ? '🔍'
+  : w.status.startsWith('sent') ? '🔁' : w.status === 'planning' || w.status.startsWith('splitting') ? '🧠' : w.status.startsWith('waiting') ? '✋' : '⚡';
+
+function headerLines(w) {
+  const left = [['👑 '], ['Master', 'm'], ['  '], [pad(money(w.masterUsd), 7), 'cost'], [masterIcon(w) + ' '], [w.status, w.status === 'done' ? 'ok' : w.status.startsWith('sent') ? 'fix' : 'd']];
+  return [
+    [...left, [padL(w.elapsed, COLS - segW(left)), 'd']],
+    [['▰'.repeat(w.done), 'ok'], ['▱'.repeat(5 - w.done), 'd'], [` ${w.done} of 5 done   `, 'd'], ['total ' + money(total(w)), 'cost'], ['   jobs page', 'd']],
+  ];
+}
+function logLines(w, n) {
+  const logs = MASTER_LOG.filter(([k]) => k <= w.t).slice(-n);
+  return logs.map(([, text], i) => { const now = i === logs.length - 1; return [['👑 ', ''], [text, now ? '' : 'd']]; });
+}
+
+/* ---------- the tree canvas: one grid of cells ---------- */
+function grid(rows) { return Array.from({ length: rows }, () => Array.from({ length: COLS }, () => [' ', ''])); }
+function put(g, r, c, text, cls) {            // an emoji takes two cells
+  for (const ch of chars(text)) {
+    if (c >= COLS || c < 0) return;
+    const wide = PICT.test(ch);
+    g[r][c] = [ch, cls];
+    if (wide && c + 1 < COLS) g[r][c + 1] = ['', cls];
+    c += wide ? 2 : 1;
+  }
+}
+const gridLines = g => g.map(row => {
+  const segs = [];
+  for (const [ch, cls] of row) { const last = segs[segs.length - 1]; if (last && last[1] === cls) last[0] += ch; else segs.push([ch, cls]); }
+  return segs;
+});
+const PULSE = 0.9;
+function pulsesAt(t) {
+  const out = [];
+  AGENTS.forEach((a, i) => a.kf.forEach(([k, s]) => {
+    const kind = s === 'run' ? ['📨', true] : s === 'review' ? ['📦', false] : s === 'fix' ? ['🔁', true] : s === 'done' ? ['✅', true] : null;
+    if (!kind) return;
+    const start = s === 'review' ? k - PULSE : k, f = (t - start) / PULSE;
+    if (f >= 0 && f <= 1) out.push({ i, emoji: kind[0], f: kind[1] ? f : 1 - f });
+  }));
+  return out;
+}
+
+/* ---------- the command tree ---------- */
+function treeView(w) {
+  const n = AGENTS.length, cx = k => Math.round(((k + 0.5) * COLS) / n), MX = Math.floor(COLS / 2);
+  const g = grid(7); // crown, stem, bus, drop, face, name, state+cost
+  put(g, 0, MX - 1, '👑', '');
+  if (w.shown.length) put(g, 1, MX, '│', 'w');
+  const xs = AGENTS.map((_, k) => cx(k)).filter((_, k) => w.agents[k]);
+  const lo = Math.min(...xs, MX), hi = Math.max(...xs, MX);
+  if (xs.length) {
+    for (let c = lo; c <= hi; c++) put(g, 2, c, '─', 'w');
+    put(g, 2, lo, '┌', 'w'); put(g, 2, hi, '┐', 'w');
+    put(g, 2, MX, lo === MX ? '├' : hi === MX ? '┤' : '┴', 'w');
+  }
+  w.agents.forEach((a, k) => {
+    if (!a) return;
+    const x = cx(k), lit = a.st === 'run' ? a.model : a.st === 'fix' ? 'fix' : 'w';
+    put(g, 2, x, x === MX ? '┼' : x === lo ? '┌' : x === hi ? '┐' : '┬', lit);
+    put(g, 3, x, '│', lit);
+    put(g, 4, x - 1, ROBOT, '');
+    put(g, 5, x - Math.floor(a.name.length / 2), a.name, a.flash ? 'inv' : a.st === 'wait' ? 'd' : BOLD[a.model]);
+    const badge = STATE[a.st] + (a.st === 'wait' ? '' : ' ' + money(a.usd));
+    put(g, 6, x - Math.floor(width(badge) / 2), badge, a.st === 'wait' ? 'd' : 'cost');
+  });
+  for (const p of pulsesAt(w.t)) {
+    const x = cx(p.i), path = [[1, MX]], step = x > MX ? 1 : -1;
+    for (let c = MX; c !== x; c += step) path.push([2, c]);
+    path.push([2, x], [3, x]);
+    const [r, c] = path[Math.min(path.length - 1, Math.floor(p.f * path.length))];
+    put(g, r, c - 1, p.emoji, '');
+  }
+  const out = [...headerLines(w), [], ...gridLines(g), []];
+  for (const a of w.shown) {
+    out.push([[STATE[a.st] + ' '], [pad(a.name, 6), a.st === 'wait' ? 'd' : BOLD[a.model]], [pad(MODEL_NAME[a.model], 7), a.model],
+      [pad(a.task, 13), a.st === 'wait' ? 'd' : ''], [pad(a.st === 'wait' ? '' : money(a.usd), 7), 'cost'], [a.st === 'done' ? a.dur : a.pri, 'd']]);
+    if (working(a)) out.push([['   📄 '], [pad(base(a.file), 22)], ['+' + a.add, 'add'], [' '], ['−' + a.del, 'del']]);
+    if (a.st === 'review') out.push([['   🔍 '], ['Master is checking', 'rev']]);
+    if (a.tries > 1 && a.st !== 'done') out.push([['   🔁 '], [`sent back, try ${a.tries}/3: `, 'fix'], [a.note]]);
+  }
+  out.push([], [['─'.repeat(COLS), 'w']], ...logLines(w, 2));
+  return out;
+}
+function chatHtml(t) {
+  return CHAT.filter(l => l.t <= t).slice(-24).map(l => {
+    let text = l.text, cursor = '';
+    if (l.type) {
+      const n = Math.floor(Math.min(1, (t - l.t) / l.type) * l.text.length);
+      text = l.text.slice(0, n);
+      if (n < l.text.length) cursor = '<span class="cur"> </span>';
+    }
+    return `<div>${l.cls ? `<span class="${l.cls}">${esc(text)}</span>` : esc(text)}${cursor}</div>`;
+  }).join('');
+}
+
+/* ---------- playback ---------- */
+const $ = id => document.getElementById(id);
+const scrub = $('scrub'), clock = $('clock'), playBtn = $('play'), momentsEl = $('moments');
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+let t = 0, speed = 1, playing = !reduce, prev = performance.now();
+const query = new URLSearchParams(location.search);
+if (query.has('t')) { t = +query.get('t'); playing = false; }
+MOMENTS.forEach(([k, label]) => {
+  const b = document.createElement('button'); b.type = 'button'; b.textContent = label; b.dataset.t = k;
+  b.onclick = () => { t = k + 0.01; draw(); }; momentsEl.appendChild(b);
+});
+function draw() {
+  const w = world(t);
+  $('p1').innerHTML = treeView(w).map(html).join('\n');
+  const c = chatHtml(t); document.querySelectorAll('[data-chat]').forEach(el => { el.innerHTML = c; });
+  scrub.value = t; clock.textContent = w.elapsed;
+  let now = null; for (const b of momentsEl.children) { b.classList.remove('now'); if (+b.dataset.t <= t) now = b; }
+  now && now.classList.add('now');
+}
+function frame(ts) {
+  const dt = Math.min(0.1, (ts - prev) / 1000); prev = ts;
+  if (playing) { t += dt * speed; if (t > END) t = 0; draw(); }
+  requestAnimationFrame(frame);
+}
+playBtn.textContent = playing ? 'Pause' : 'Play';
+playBtn.onclick = () => { playing = !playing; playBtn.textContent = playing ? 'Pause' : 'Play'; };
+$('restart').onclick = () => { t = 0; draw(); };
+document.querySelectorAll('[data-speed]').forEach(b => b.onclick = () => {
+  speed = +b.dataset.speed;
+  document.querySelectorAll('[data-speed]').forEach(x => x.setAttribute('aria-pressed', x === b));
+});
+scrub.oninput = () => { t = +scrub.value; draw(); };
+draw(); requestAnimationFrame(frame);
+</script>
+</body>
+</html>
