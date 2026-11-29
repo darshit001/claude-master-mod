@@ -35,6 +35,14 @@ When the panel is hidden, a one-line band above the prompt shows the same progre
 
 ## Install
 
+From GitHub, in Claude Code:
+
+```
+/plugin install master --marketplace darshit001/claude-master-mod
+```
+
+Or from a local copy of this folder:
+
 ```
 claude plugin marketplace add <path-to-this-folder>
 claude plugin install master@master-local
