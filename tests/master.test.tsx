@@ -1,0 +1,134 @@
+import { expect, test } from 'claude-code/testing'
+
+import { applyPlan, approve, newRun, onReport, onSpawn, onTool, onVerdict, masterStatus } from '../hooks/logic'
+import { band, panel } from '../hooks/draw'
+
+const PANE = {
+  plugin: 'master',
+  component: 'Pane',
+  requestId: 'master',
+  props: {
+    title: 'Master', isFocused: false, bodyColumns: 48, placement: 'dock',
+    scroll: { offset: 0, bodyRows: 40 }, view: {},
+  },
+} as const
+
+const PLAN = [
+  { name: 'Nova', title: 'DB schema', priority: 'P1', complexity: 'high' },
+  { name: 'Pixel', title: 'job card UI', priority: 'P2', complexity: 'medium' },
+  { name: 'Quill', title: 'README', priority: 'P3', complexity: 'low' },
+]
+
+/* ---------- the run, step by step (pure) ---------- */
+
+test('a whole run: plan, go, work, send back, approve', async () => {
+  let run = newRun('build the jobs page', 0)
+  run = onSpawn(run, 'Atlas: plan', '', 'a0', 100)
+  expect(run.tasks[0]?.model).toBe('opus')
+  run = onReport(run, 'a0', 'completed', 900)
+  run = applyPlan(run, PLAN, 1000)
+  expect(run.phase).toBe('awaiting')
+  expect(run.tasks.map(t => `${t.name}:${t.model}:${t.effort}:${t.status}`)).toEqual([
+    'Atlas:opus:high:done', 'Nova:opus:high:wait', 'Pixel:sonnet:medium:wait', 'Quill:haiku:low:wait',
+  ])
+  expect(masterStatus(run)).toBe('waiting for go')
+
+  run = approve(run, 2000)
+  run = onSpawn(run, 'Nova: DB schema', '', 'a1', 2100)
+  run = onTool(run, 'a1', 'Edit', { file_path: 'C:\\app\\src\\lib\\jobs.ts', old_string: 'a', new_string: 'a\nb\nc' })
+  expect(run.tasks[1]).toMatchObject({ status: 'run', verb: 'editing', file: 'C:/app/src/lib/jobs.ts', adds: 3, dels: 1 })
+
+  run = onReport(run, 'a1', 'completed', 3000)
+  expect(masterStatus(run)).toBe('reviewing Nova')
+  run = onVerdict(run, 'Nova', 'sent_back', 'no auth check', 3100)
+  expect(run.tasks[1]).toMatchObject({ status: 'fix', tries: 2, note: 'no auth check' })
+
+  run = onSpawn(run, 'Nova: DB schema', '', 'a2', 3200)
+  expect(run.tasks[1]).toMatchObject({ status: 'fix', tries: 2, agentId: 'a2' })
+  run = onReport(run, 'a2', 'completed', 4000)
+  run = onVerdict(run, 'Nova', 'approved', 'tests pass', 4100)
+  expect(run.tasks[1]).toMatchObject({ status: 'done', tries: 2 })
+})
+
+test('a third send-back marks the task failed', async () => {
+  let run = approve(applyPlan(newRun('x', 0), PLAN.slice(0, 1), 1), 2)
+  for (let k = 0; k < 2; k++) {
+    run = onSpawn(run, 'Nova: DB schema', '', `a${k}`, 10 + k)
+    run = onReport(run, `a${k}`, 'completed', 20 + k)
+    run = onVerdict(run, 'Nova', 'sent_back', 'still wrong', 30 + k)
+  }
+  expect(run.tasks[0]).toMatchObject({ status: 'fix', tries: 3 })
+  run = onSpawn(run, 'Nova: DB schema', '', 'a9', 40)
+  run = onReport(run, 'a9', 'completed', 41)
+  run = onVerdict(run, 'Nova', 'sent_back', 'still wrong', 42)
+  expect(run.tasks[0]?.status).toBe('fail')
+})
+
+test('the panel and band draw every state inside their width', async () => {
+  let run = approve(applyPlan(newRun('build the jobs page', 0), PLAN, 1), 2)
+  run = onSpawn(run, 'Nova: DB schema', '', 'a1', 10)
+  run = onSpawn(run, 'Pixel: job card UI', '', 'a2', 10)
+  run = onReport(run, 'a2', 'completed', 20)
+  run = onVerdict(run, 'Pixel', 'sent_back', 'card overflows on mobile', 30)
+  for (const now of [10, 300, 900, 31, 5000]) {
+    const lines = panel(run, now, 48, 40)
+    for (const line of lines) expect([...line.map(s => s[0]).join('')].length).toBeLessThanOrEqual(64)
+    const text = lines.map(l => l.map(s => s[0]).join('')).join('\n')
+    expect(text).toContain('Nova')
+    expect(text).toContain('sent back, try 2/3: card overflows on mobile')
+  }
+  const line = band(run, 500, 60).map(s => s[0]).join('')
+  expect([...line].length).toBeLessThanOrEqual(60)
+  expect(line).toContain('Pixel sent back')
+})
+
+/* ---------- through the engine ---------- */
+
+type TestOn = Parameters<Extract<Parameters<typeof test>[1], (...a: never[]) => unknown>>[1]
+function engine(on: TestOn, seen: { agent: Record<string, unknown>[] }) {
+  let clock = 1000
+  on('clock.now', () => ({ value: (clock += 50) }))
+  on('clock.every', () => ({ deny: 'no frame clock in tests' }))
+  on('command.run', () => ({ text: '' }))
+  on('command.register', () => ({ value: { command: 'master' } }))
+  on('tool.register', (_, e) => ({ value: { tool: e.name } }))
+  on('ui.open', () => ({ value: { isPlaced: true } }))
+  on('prompt.submit', (_, e) => ({ text: e.text }))
+  on('ui.toast', () => ({ value: undefined }))
+  on('clock.after', () => ({ value: undefined }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('tool.call', ($, e) => {
+    if (e.tool === 'Agent') seen.agent.push(e as unknown as Record<string, unknown>)
+    return { result: {} }
+  })
+}
+
+test('/master holds agents until go, then routes each by complexity', async ($, on) => {
+  const seen = { agent: [] as Record<string, unknown>[] }
+  engine(on, seen)
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await $.command.run({ command: 'master', args: 'build the jobs page' } as never)
+
+  await $.tool.call({ tool: 'mcp__master__plan', tasks: PLAN } as never)
+  const held = await $.tool.call({ tool: 'Agent', description: 'Nova: DB schema', prompt: 'do it', subagent_type: 'general-purpose' } as never)
+  expect(String((held as { deny?: string }).deny ?? (held as { text?: string }).text ?? '')).toContain('type go')
+  expect(seen.agent.length).toBe(0)
+
+  await $.prompt.submit({ text: 'go' } as never)
+  await $.tool.call({ tool: 'Agent', description: 'Nova: DB schema', prompt: 'do it', subagent_type: 'general-purpose', model: 'haiku' } as never)
+  await $.tool.call({ tool: 'Agent', description: 'Quill: README', prompt: 'do it', subagent_type: 'general-purpose' } as never)
+  expect(seen.agent.map(a => `${a.model}/${a.effort}`)).toEqual(['opus/high', 'haiku/low'])
+
+  for (const surface of ['terminal', 'desktop'] as const) {
+    const ui = await $.ui.mount({ ...PANE, surface })
+    expect(await ui.find({ type: 'Text', text: /Nova/ })).toBeTruthy()
+    await ui.unmount()
+  }
+})
+
+test('the pane invites a run when there is none', async ($, on) => {
+  engine(on, { agent: [] })
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  expect(await ui.find({ type: 'Text', text: /\/master <task>/ })).toBeTruthy()
+  await ui.unmount()
+})

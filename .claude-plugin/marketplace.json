@@ -1,0 +1,8 @@
+{
+  "name": "master-local",
+  "description": "Master mode for Claude Code: plan, hand out, review, live in a side panel",
+  "owner": { "name": "darshit.radadiya" },
+  "plugins": [
+    { "name": "master", "source": "./", "description": "Master and its agents, live in a side panel", "author": { "name": "darshit.radadiya" } }
+  ]
+}

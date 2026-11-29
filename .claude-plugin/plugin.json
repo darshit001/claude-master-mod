@@ -1,0 +1,8 @@
+{
+  "name": "master",
+  "version": "0.1.0",
+  "description": "/master: Master plans a task, hands it to named agents on Opus, Sonnet or Haiku by complexity, reviews their work, and shows it all live in a side panel",
+  "author": { "name": "darshit.radadiya" },
+  "license": "MIT",
+  "types": "./types/index.d.ts"
+}

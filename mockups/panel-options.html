@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Master panel: three options</title>
+<style>
+  :root {
+    --page: #e9e7e2;
+    --ink: #1d1d1f;
+    --muted: #5c5c62;
+    --term: #16161c;
+    --term-line: #2c2c36;
+    --fg: #d6d6dc;
+    --dim: #7a7a86;
+    --opus: #b392ff;
+    --sonnet: #6db3ff;
+    --haiku: #9a9aa6;
+    --done: #6fd39a;
+    --run: #5fd7e0;
+    --fix: #f2b84b;
+    --fail: #ff6b6b;
+    --master: #f5f5f7;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--page);
+    color: var(--ink);
+    font: 16px/1.55 "Segoe UI", system-ui, sans-serif;
+  }
+  header, section { max-width: 1180px; margin: 0 auto; padding: 0 24px; }
+  header { padding-top: 48px; padding-bottom: 8px; }
+  h1 { font-size: 28px; font-weight: 650; margin: 0 0 8px; letter-spacing: -0.01em; }
+  header p { margin: 0; color: var(--muted); max-width: 68ch; }
+  .legend { display: flex; flex-wrap: wrap; gap: 18px; margin-top: 18px; font-size: 14px; color: var(--muted); }
+  .legend code { font-family: "Cascadia Code", Consolas, monospace; font-size: 14px; }
+  section { margin-top: 44px; }
+  h2 { font-size: 20px; font-weight: 650; margin: 0 0 4px; }
+  h2 small { font-weight: 500; color: var(--muted); font-size: 15px; margin-left: 8px; }
+  section > p { margin: 0 0 14px; color: var(--muted); max-width: 72ch; }
+  .pick { display: inline-block; font-size: 13px; font-weight: 600; background: var(--ink); color: var(--page); padding: 1px 8px; border-radius: 4px; margin-left: 8px; vertical-align: 2px; }
+
+  /* the fake terminal: chat left, pane right */
+  .term {
+    background: var(--term);
+    border-radius: 10px;
+    overflow: hidden;
+    box-shadow: 0 1px 0 #fff8 inset, 0 18px 40px -24px #0008;
+  }
+  .bar { height: 30px; display: flex; align-items: center; gap: 7px; padding: 0 12px; background: #1f1f27; }
+  .bar i { width: 11px; height: 11px; border-radius: 50%; background: #3a3a46; }
+  .bar span { margin-left: 10px; color: var(--dim); font: 12px "Cascadia Code", Consolas, monospace; }
+  .split { display: grid; grid-template-columns: 1fr 50ch; min-height: 360px; }
+  .chat, .pane {
+    font: 14px/1.5 "Cascadia Code", "Cascadia Mono", Consolas, "Courier New", monospace;
+    white-space: pre;
+    color: var(--fg);
+    padding: 14px 16px;
+    overflow-x: auto;
+  }
+  .chat { color: var(--dim); border-right: 1px solid var(--term-line); white-space: pre-wrap; }
+  .chat b { color: var(--fg); font-weight: 600; }
+  .pane { background: #1a1a21; }
+
+  .o { color: var(--opus); }  .s { color: var(--sonnet); }  .h { color: var(--haiku); }
+  .ok { color: var(--done); } .run { color: var(--run); } .fix { color: var(--fix); } .bad { color: var(--fail); }
+  .d { color: var(--dim); }   .m { color: var(--master); font-weight: 700; }
+  .b { font-weight: 700; color: #fff; }
+  .add { color: var(--done); } .del { color: var(--fail); }
+  .inv { background: var(--fix); color: #1a1a21; font-weight: 700; padding: 0 1px; }
+
+  @media (max-width: 900px) {
+    .split { grid-template-columns: 1fr; }
+    .chat { border-right: 0; border-bottom: 1px solid var(--term-line); min-height: 120px; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>Master panel: three options</h1>
+  <p>Each mockup shows Claude Code in the terminal, with your chat on the left and the panel on the right. The panel is 48 characters wide. The task is the same in all three: “build the jobs page”, three of five tasks done.</p>
+  <div class="legend">
+    <span><code class="o">███</code> Opus</span>
+    <span><code class="s">▓▓</code> Sonnet</span>
+    <span><code class="h">░</code> Haiku</span>
+    <span><code>▮▮▮ ▮▮▯ ▮▯▯</code> effort high, medium, low</span>
+    <span><code class="ok">✓</code> done <code class="run">⠋</code> running <code class="fix">↺</code> sent back <code class="d">○</code> waiting <code class="bad">✗</code> failed</span>
+  </div>
+</header>
+
+<section>
+  <h2>1. Ticket rail</h2>
+  <p>The running tickets are open and show details. Finished tickets shrink to one line, and waiting ones are stacked below. It shows the most per task but takes the most room.</p>
+  <div class="term">
+    <div class="bar"><i></i><i></i><i></i><span>claude — ahmedabad-startup-map</span></div>
+    <div class="split">
+<div class="chat"><b>&gt; /master build the jobs page</b>
+
+Master planned 5 tasks. You typed <b>go</b>.
+
+● Agent(Pixel: job card UI)
+● Agent(Echo: API route)
+  ⎿ sent back: route has no auth check</div>
+<div class="pane"><span class="m">◆ Master</span>  <span class="d">reviewing Echo</span>          <span class="d">4m 02s</span>
+
+<span class="run">┌─</span> <span class="b">Pixel</span> <span class="run">──────────────</span> <span class="s">▓▓ Sonnet</span> <span class="s">▮▮▯</span> <span class="run">┐</span>
+<span class="run">│</span> Job card UI                     <span class="d">P2</span>    <span class="run">│</span>
+<span class="run">│</span> <span class="run spin">⠋</span> editing JobCard.tsx                 <span class="run">│</span>
+<span class="run">│</span>   <span class="add">+42</span> <span class="del">−7</span>   <span class="d">2 files</span>                    <span class="run">│</span>
+<span class="run">└───────────────────────────────────────┘</span>
+<span class="fix">┌─</span> <span class="b">Echo</span> <span class="fix">───────────</span> <span class="s">▓▓ Sonnet</span> <span class="s">▮▮▯</span> <span class="fix">↺2/3 ┐</span>
+<span class="fix">│</span> API route                       <span class="d">P1</span>    <span class="fix">│</span>
+<span class="fix">│</span> <span class="fix">sent back:</span> route has no auth check   <span class="fix">│</span>
+<span class="fix">└───────────────────────────────────────┘</span>
+<span class="ok">✓</span> Nova   DB schema       <span class="o">███</span> <span class="o">▮▮▮</span>  <span class="d">1m40s</span>
+<span class="ok">✓</span> Atlas  plan            <span class="o">███</span> <span class="o">▮▮▮</span>    <span class="d">52s</span>
+<span class="d">○ Quill  README</span>          <span class="h">░</span>   <span class="h">▮▯▯</span>   <span class="d">next</span></div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <h2>2. Departure board</h2>
+  <p>A dense table, like an airport screen, with one row per agent. The colored status word is the only loud part. It fits the most agents but looks like any table.</p>
+  <div class="term">
+    <div class="bar"><i></i><i></i><i></i><span>claude — ahmedabad-startup-map</span></div>
+    <div class="split">
+<div class="chat"><b>&gt; /master build the jobs page</b>
+
+Master planned 5 tasks. You typed <b>go</b>.
+
+● Agent(Pixel: job card UI)
+● Agent(Echo: API route)
+  ⎿ sent back: route has no auth check</div>
+<div class="pane"><span class="b">jobs page</span>                   <span class="d">3 of 5   4m 02s</span>
+
+<span class="d">name   task         model     status</span>
+Atlas  plan         <span class="o">███ ▮▮▮</span>   <span class="ok">done</span>
+Nova   DB schema    <span class="o">███ ▮▮▮</span>   <span class="ok">done</span>
+Pixel  job card UI  <span class="s">▓▓  ▮▮▯</span>   <span class="run"><span class="spin">⠋</span> JobCard.tsx</span>
+Echo   API route    <span class="s">▓▓  ▮▮▯</span>   <span class="inv">refix 2/3</span>
+Quill  README       <span class="h">░   ▮▯▯</span>   <span class="d">waiting</span>
+<span class="d">────────────────────────────────────────────</span>
+<span class="m">Master</span> <span class="d">›</span> Nova approved. Checking Echo.</div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <h2>3. Chain of command <span class="pick">my pick</span></h2>
+  <p>A tree with Master on top. When Master sends work back, the loop is drawn on that agent’s branch. It stays readable with eight or more agents.</p>
+  <div class="term">
+    <div class="bar"><i></i><i></i><i></i><span>claude — ahmedabad-startup-map</span></div>
+    <div class="split">
+<div class="chat"><b>&gt; /master build the jobs page</b>
+
+Master planned 5 tasks. You typed <b>go</b>.
+
+● Agent(Pixel: job card UI)
+● Agent(Echo: API route)
+  ⎿ sent back: route has no auth check</div>
+<div class="pane"><span class="m">◆ Master</span>   <span class="o">███ ▮▮▮</span>   <span class="d">reviewing Echo</span>
+<span class="d">│</span>  <span class="d">jobs page · 3 of 5 · 4m 02s</span>
+<span class="d">│</span>
+<span class="d">├─</span> <span class="ok">✓</span> Atlas  plan           <span class="o">███</span>
+<span class="d">├─</span> <span class="ok">✓</span> Nova   DB schema      <span class="o">███</span>   <span class="d">P1</span>
+<span class="d">├─</span> <span class="run spin">⠋</span> <span class="b">Pixel</span>  job card UI    <span class="s">▓▓</span>    <span class="d">P2</span>
+<span class="d">│</span>     <span class="d">editing</span> JobCard.tsx  <span class="add">+42</span> <span class="del">−7</span>
+<span class="d">├─</span> <span class="fix">↺</span> <span class="b">Echo</span>   API route      <span class="s">▓▓</span>    <span class="d">P1</span>
+<span class="d">│</span>     <span class="fix">↑ sent back ×2:</span> no auth check
+<span class="d">└─</span> <span class="d">○ Quill  README         </span><span class="h">░</span>     <span class="d">P3</span>
+
+<span class="d">Master: Nova approved. Waiting on Pixel.</span></div>
+    </div>
+  </div>
+</section>
+
+<section style="margin-bottom:64px">
+  <p>Tell me which one you want, or what to change, such as colors, symbols, what each row shows, or the width.</p>
+</section>
+
+<script>
+  // Spinner, as it would turn in the terminal. Off when the system asks for less motion.
+  if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    const frames = '⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏';
+    let i = 0;
+    setInterval(() => {
+      i = (i + 1) % frames.length;
+      document.querySelectorAll('.spin').forEach(el => { el.textContent = frames[i]; });
+    }, 90);
+  }
+</script>
+</body>
+</html>

@@ -1,0 +1,339 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Master panel: animated run</title>
+<style>
+  :root {
+    --page: #e9e7e2; --ink: #1d1d1f; --muted: #5c5c62;
+    --term: #16161c; --pane: #1a1a21; --line: #2c2c36;
+    --fg: #d6d6dc; --dim: #767682;
+    --opus: #b392ff; --sonnet: #6db3ff; --haiku: #a3a3ae;
+    --done: #6fd39a; --run: #5fd7e0; --fix: #f2b84b; --fail: #ff6b6b; --rev: #f5f5f7;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page); color: var(--ink); font: 16px/1.55 "Segoe UI", system-ui, sans-serif; }
+  .wrap { max-width: 1200px; margin: 0 auto; padding: 0 24px; }
+  header.wrap { padding-top: 40px; }
+  h1 { font-size: 28px; font-weight: 650; margin: 0 0 6px; letter-spacing: -0.01em; }
+  header p { margin: 0; color: var(--muted); max-width: 72ch; }
+
+  /* control bar */
+  .controls { position: sticky; top: 0; z-index: 5; background: var(--page); border-bottom: 1px solid #d3d0c8; margin-top: 20px; }
+  .controls .wrap { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; padding-top: 12px; padding-bottom: 12px; }
+  button { font: inherit; font-size: 14px; border: 1px solid #c4c0b6; background: #f6f5f2; color: var(--ink); border-radius: 6px; padding: 5px 12px; cursor: pointer; }
+  button:hover { background: #fff; }
+  button:focus-visible, input:focus-visible { outline: 2px solid #2d6cdf; outline-offset: 2px; }
+  button[aria-pressed="true"] { background: var(--ink); color: var(--page); border-color: var(--ink); }
+  #play { min-width: 76px; font-weight: 600; }
+  .speed { display: flex; gap: 4px; }
+  #scrub { flex: 1 1 220px; accent-color: var(--ink); }
+  #clock { font: 14px "Cascadia Code", Consolas, monospace; color: var(--muted); min-width: 92px; text-align: right; }
+  .moments { display: flex; flex-wrap: wrap; gap: 6px; width: 100%; }
+  .moments button { font-size: 13px; padding: 3px 10px; }
+  .moments button.now { background: var(--ink); color: var(--page); border-color: var(--ink); }
+
+  section.wrap { margin-top: 34px; }
+  h2 { font-size: 20px; font-weight: 650; margin: 0 0 2px; }
+  .pick { display: inline-block; font-size: 13px; font-weight: 600; background: var(--ink); color: var(--page); padding: 1px 8px; border-radius: 4px; margin-left: 8px; vertical-align: 2px; }
+  section > p { margin: 0 0 12px; color: var(--muted); max-width: 74ch; }
+
+  .term { background: var(--term); border-radius: 10px; overflow: hidden; box-shadow: 0 18px 40px -24px #0008; }
+  .bar { height: 30px; display: flex; align-items: center; gap: 7px; padding: 0 12px; background: #1f1f27; }
+  .bar i { width: 11px; height: 11px; border-radius: 50%; background: #3a3a46; }
+  .bar span { margin-left: 10px; color: var(--dim); font: 12px "Cascadia Code", Consolas, monospace; }
+  .split { display: grid; grid-template-columns: 1fr 50ch; height: 430px; }
+  .chat, .pane { font: 14px/1.5 "Cascadia Code", "Cascadia Mono", Consolas, monospace; color: var(--fg); padding: 14px 16px; overflow: hidden; white-space: pre; }
+  .chat { border-right: 1px solid var(--line); display: flex; flex-direction: column; justify-content: flex-end; white-space: pre-wrap; }
+  .pane { background: var(--pane); }
+
+  .o{color:var(--opus)} .s{color:var(--sonnet)} .h{color:var(--haiku)}
+  .ok{color:var(--done)} .run{color:var(--run)} .fix{color:var(--fix)} .bad{color:var(--fail)} .rev{color:var(--rev)}
+  .d{color:var(--dim)} .b{color:#fff;font-weight:700} .m{color:#fff;font-weight:700}
+  .add{color:var(--done)} .del{color:var(--fail)}
+  .inv{background:var(--fix);color:#1a1a21;font-weight:700}
+  .cur{background:var(--fg);color:var(--term)}
+
+  @media (max-width: 960px) {
+    .split { grid-template-columns: 1fr; height: auto; }
+    .chat { height: 200px; border-right: 0; border-bottom: 1px solid var(--line); }
+    .pane { min-height: 400px; overflow-x: auto; }
+  }
+</style>
+</head>
+<body>
+
+<header class="wrap">
+  <h1>Master panel: animated run</h1>
+  <p>All three options play the same run at once: you start <code>/master</code>, Master plans, you type <code>go</code>, four agents work, one is sent back and fixed, then Master reports. Only effects a terminal can draw are used: characters changing, rows appearing, colors switching and counters ticking.</p>
+</header>
+
+<div class="controls">
+  <div class="wrap">
+    <button id="play" type="button">Pause</button>
+    <button id="restart" type="button">Restart</button>
+    <div class="speed" role="group" aria-label="Speed">
+      <button type="button" data-speed="0.5">0.5×</button>
+      <button type="button" data-speed="1" aria-pressed="true">1×</button>
+      <button type="button" data-speed="2">2×</button>
+    </div>
+    <input id="scrub" type="range" min="0" max="31" step="0.05" value="0" aria-label="Timeline">
+    <span id="clock">0m 00s</span>
+    <div class="moments" id="moments"></div>
+  </div>
+</div>
+
+<section class="wrap">
+  <h2>1. Ticket rail</h2>
+  <p>Running tickets are open and show details. Finished tickets shrink to one line at the bottom.</p>
+  <div class="term"><div class="bar"><i></i><i></i><i></i><span>claude — ahmedabad-startup-map</span></div>
+    <div class="split"><div class="chat" data-chat></div><div class="pane" id="p1"></div></div></div>
+</section>
+
+<section class="wrap">
+  <h2>2. Departure board</h2>
+  <p>One row per agent. The status column is the only part that changes color.</p>
+  <div class="term"><div class="bar"><i></i><i></i><i></i><span>claude — ahmedabad-startup-map</span></div>
+    <div class="split"><div class="chat" data-chat></div><div class="pane" id="p2"></div></div></div>
+</section>
+
+<section class="wrap" style="margin-bottom:64px">
+  <h2>3. Chain of command <span class="pick">my pick</span></h2>
+  <p>Master at the top, each agent on a branch. The send-back is drawn on Echo’s branch.</p>
+  <div class="term"><div class="bar"><i></i><i></i><i></i><span>claude — ahmedabad-startup-map</span></div>
+    <div class="split"><div class="chat" data-chat></div><div class="pane" id="p3"></div></div></div>
+</section>
+
+<script>
+/* ---------- the run, as a script of moments (seconds at 1×) ---------- */
+const END = 31, DONE_AT = 28, SCALE = 9;   // 1 demo second ≈ 9 real seconds
+const MODELS = { o: ['███', 'Opus'], s: ['▓▓ ', 'Sonnet'], h: ['░  ', 'Haiku'] };
+const EFFORT = { 3: '▮▮▮', 2: '▮▮▯', 1: '▮▯▯' };
+
+const AGENTS = [
+  { name: 'Atlas', task: 'plan', model: 'o', effort: 3, pri: '',
+    files: ['docs/superpowers/plans/jobs-page.md'],
+    kf: [[2, 'run'], [6, 'done']] },
+  { name: 'Nova', task: 'DB schema', model: 'o', effort: 3, pri: 'P1',
+    files: ['supabase/migrations/0012_jobs.sql', 'src/lib/jobs/types.ts'],
+    kf: [[6.2, 'wait'], [10.5, 'run'], [14, 'review'], [15, 'done']] },
+  { name: 'Echo', task: 'API route', model: 's', effort: 2, pri: 'P1',
+    files: ['src/app/api/jobs/route.ts', 'src/lib/jobs/query.ts'],
+    fixFiles: ['src/lib/auth/guard.ts', 'src/app/api/jobs/route.ts'],
+    note: 'no auth check on POST',
+    kf: [[6.6, 'wait'], [15, 'run'], [19, 'review'], [20, 'fix'], [23, 'review'], [24, 'done']] },
+  { name: 'Pixel', task: 'job card UI', model: 's', effort: 2, pri: 'P2',
+    files: ['src/components/jobs/JobCard.tsx', 'src/components/jobs/JobList.tsx', 'src/app/jobs/page.tsx'],
+    kf: [[7.0, 'wait'], [10.5, 'run'], [21, 'review'], [22, 'done']] },
+  { name: 'Quill', task: 'README', model: 'h', effort: 1, pri: 'P3',
+    files: ['README.md'],
+    kf: [[7.4, 'wait'], [24, 'run'], [26, 'review'], [26.5, 'done']] },
+];
+
+const MASTER_STATUS = [
+  [0, 'idle'], [1.4, 'planning'], [6, 'splitting into tasks'], [8, 'waiting for go'],
+  [10.5, 'running 2 agents'], [14, 'reviewing Nova'], [15, 'running 2 agents'],
+  [19, 'reviewing Echo'], [20, 'sent Echo back'], [21, 'reviewing Pixel'], [22, 'running Echo'],
+  [23, 'reviewing Echo'], [24, 'running Quill'], [26, 'reviewing Quill'], [27, 'final review'], [DONE_AT, 'done'],
+];
+const MASTER_LOG = [
+  [0, 'Type /master and a task to start.'], [1.4, 'Planning with superpowers.'],
+  [6, 'Plan ready: 4 tasks.'], [8, 'Type go to start, or change a task.'],
+  [10.5, 'Started Nova and Pixel.'], [15, 'Nova approved. Started Echo.'],
+  [20, 'Echo sent back: no auth check on POST.'], [22, 'Pixel approved.'],
+  [24, 'Echo approved on try 2. Started Quill.'], [26.5, 'Quill approved.'],
+  [DONE_AT, 'All tasks done. Summary in chat.'],
+];
+const CHAT = [
+  { t: 0.2, type: 1.0, text: '> /master build the jobs page', cls: 'b' },
+  { t: 1.4, text: '● Skill(superpowers:writing-plans)', cls: 'd' },
+  { t: 2.0, text: '● Agent(Atlas: plan)  Opus, high', cls: 'o' },
+  { t: 6.2, text: '  ⎿ 4 tasks, saved to docs/superpowers/plans/jobs-page.md', cls: 'd' },
+  { t: 8.0, text: 'Master: plan ready. Type go to start, or change a task.', cls: '' },
+  { t: 9.0, type: 0.5, text: '> go', cls: 'b' },
+  { t: 10.5, text: '● Agent(Nova: DB schema)  Opus, high', cls: 'o' },
+  { t: 10.6, text: '● Agent(Pixel: job card UI)  Sonnet, medium', cls: 's' },
+  { t: 15.0, text: '● Agent(Echo: API route)  Sonnet, medium', cls: 's' },
+  { t: 20.0, text: '  ⎿ Master sent Echo back: no auth check on POST', cls: 'fix' },
+  { t: 24.0, text: '● Agent(Quill: README)  Haiku, low', cls: 'h' },
+  { t: DONE_AT, text: 'Master: done in 4m 12s.', cls: 'b' },
+  { t: DONE_AT + .3, text: '  ✓ Nova   jobs table and types', cls: 'ok' },
+  { t: DONE_AT + .5, text: '  ✓ Pixel  job card and job list', cls: 'ok' },
+  { t: DONE_AT + .7, text: '  ✓ Echo   API route, fixed on try 2', cls: 'ok' },
+  { t: DONE_AT + .9, text: '  ✓ Quill  README section', cls: 'ok' },
+  { t: DONE_AT + 1.1, text: '  4 reviewed, 1 sent back, 0 failed.', cls: 'd' },
+];
+const MOMENTS = [
+  [0, 'You type /master'], [1.4, 'Master plans'], [8, 'Waiting for go'], [10.5, 'Agents work'],
+  [19, 'Review finds a problem'], [20, 'Echo sent back'], [24, 'Last task'], [DONE_AT, 'Summary'],
+];
+
+/* ---------- state at time t: a pure function, so scrubbing just works ---------- */
+const last = (list, t) => { let v = list[0][1]; for (const [k, x] of list) if (k <= t) v = x; return v; };
+const fmt = s => `${Math.floor(s / 60)}m ${String(Math.floor(s % 60)).padStart(2, '0')}s`;
+const base = p => p.split('/').pop();
+
+function agentAt(a, t) {
+  let st = null, since = 0, tries = 1;
+  const firstRun = (a.kf.find(k => k[1] === 'run') || [0])[0];
+  const doneAt = (a.kf.find(k => k[1] === 'done') || [Infinity])[0];
+  for (const [k, s] of a.kf) if (k <= t) { st = s; since = k; if (s === 'fix') tries++; }
+  if (!st) return null;
+  const active = st === 'run' || st === 'fix';
+  const list = st === 'fix' ? a.fixFiles : a.files;
+  const idx = Math.floor((t - since) / 1.3) % list.length;
+  const until = Math.min(t, doneAt);
+  const worked = Math.max(0, until - firstRun);
+  return { ...a, st, since, tries,
+    file: active ? list[idx] : null,
+    add: Math.floor(worked * 8.5) + (a.model === 'h' ? 3 : 6),
+    del: Math.floor(worked * 1.6),
+    nfiles: Math.min(a.files.length + (tries > 1 ? 1 : 0), 1 + Math.floor(worked / 1.3)),
+    dur: fmt((doneAt - firstRun) * SCALE),
+    flash: st === 'fix' && t - since < 1.6 && Math.floor(t * 5) % 2 === 0 };
+}
+function world(t) {
+  const agents = AGENTS.map(a => agentAt(a, t)).filter(Boolean);
+  return { t, agents,
+    status: last(MASTER_STATUS, t), log: last(MASTER_LOG, t),
+    elapsed: fmt(Math.min(t, DONE_AT) * SCALE),
+    done: agents.filter(a => a.st === 'done').length,
+    spin: '⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏'[Math.floor(t * 11) % 10] };
+}
+
+/* ---------- tiny terminal-text builder: segments of [text, class] ---------- */
+const esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+const len = segs => segs.reduce((n, [x]) => n + [...x].length, 0);
+const html = segs => segs.map(([x, c]) => c ? `<span class="${c}">${esc(x)}</span>` : esc(x)).join('');
+const pad = (s, n) => { const a = [...s]; return a.length > n ? a.slice(0, n - 1).join('') + '…' : s + ' '.repeat(n - a.length); };
+const tail = (s, n) => { const a = [...s]; return a.length > n ? '…' + a.slice(a.length - n + 1).join('') : s; };
+const W = 46;
+const mark = a => [MODELS[a.model][0], a.model];
+const eff = a => [EFFORT[a.effort], a.model];
+const progress = w => { const total = 5, f = w.done; return [['▰'.repeat(f), 'ok'], ['▱'.repeat(total - f), 'd'], [` ${f} of ${total}`, 'd']]; };
+const stIcon = (a, w) => ({ wait: ['○', 'd'], run: [w.spin, 'run'], fix: ['↺', 'fix'], review: ['◆', 'rev'], done: ['✓', 'ok'] })[a.st];
+const header = w => [
+  [['◆ Master', 'm'], ['  '], [pad(w.status, 24), w.status === 'done' ? 'ok' : 'd'], [w.elapsed.padStart(8), 'd']],
+  [...progress(w), ['   jobs page', 'd']],
+  [],
+];
+
+/* option 1: ticket rail */
+function rail(w) {
+  const out = header(w);
+  const active = w.agents.filter(a => ['run', 'fix', 'review'].includes(a.st));
+  const waiting = w.agents.filter(a => a.st === 'wait');
+  const done = w.agents.filter(a => a.st === 'done');
+  for (const a of active) {
+    const c = a.st === 'fix' ? 'fix' : a.st === 'review' ? 'rev' : 'run';
+    const right = [[' '], mark(a), [' ' + MODELS[a.model][1] + ' ', a.model], eff(a), [a.tries > 1 ? ` ↺${a.tries}/3 ` : ' ', 'fix'], ['┐', c]];
+    const left = [['┌─ ', c], [a.name, a.flash ? 'inv' : 'b'], [' ']];
+    out.push([...left, ['─'.repeat(Math.max(1, W - len(left) - len(right))), c], ...right]);
+    const row = segs => { const inner = [['│ ', c], ...segs]; out.push([...inner, [' '.repeat(Math.max(0, W - 1 - len(inner)))], ['│', c]]); };
+    row([[pad(a.task, 34)], [a.pri.padStart(4), 'd']]);
+    if (a.st === 'review') row([['◆ Master is checking this', 'rev']]);
+    else row([[w.spin + ' ', c], [a.st === 'fix' ? 'fixing ' : 'editing ', 'd'], [tail(a.file, 30)]]);
+    if (a.st === 'fix') row([['sent back: ', 'fix'], [a.note]]);
+    else row([['  '], ['+' + a.add, 'add'], [' '], ['−' + a.del, 'del'], [`   ${a.nfiles} file${a.nfiles > 1 ? 's' : ''}`, 'd']]);
+    out.push([['└' + '─'.repeat(W - 2) + '┘', c]]);
+  }
+  for (const a of waiting) out.push([['○ ', 'd'], [pad(a.name, 7), 'd'], [pad(a.task, 14), 'd'], mark(a), [' '], eff(a), ['  ' + a.pri.padStart(4) + '  next', 'd']]);
+  if (done.length && (active.length || waiting.length)) out.push([['  ' + '┄'.repeat(W - 4), 'd']]);
+  for (const a of done) out.push([['✓ ', 'ok'], [pad(a.name, 7)], [pad(a.task, 14)], mark(a), [' '], eff(a), [a.dur.padStart(10), 'd']]);
+  return out;
+}
+
+/* option 2: departure board */
+function board(w) {
+  const out = header(w);
+  out.push([[pad('name', 7) + pad('task', 13) + pad('model', 9) + 'status', 'd']]);
+  for (const a of w.agents) {
+    let st;
+    if (a.st === 'wait') st = [['waiting', 'd']];
+    else if (a.st === 'run') st = [[w.spin + ' ' + tail(base(a.file), 15), 'run']];
+    else if (a.st === 'fix') st = [[` refix ${a.tries}/3 `, a.flash ? 'inv' : 'fix']];
+    else if (a.st === 'review') st = [['◆ checking', 'rev']];
+    else st = [['done ', 'ok'], [a.dur, 'd']];
+    out.push([[pad(a.name, 7), a.st === 'wait' ? 'd' : ''], [pad(a.task, 13), a.st === 'wait' ? 'd' : ''], mark(a), [' '], eff(a), ['  '], ...st]);
+  }
+  out.push([], [['─'.repeat(W), 'd']]);
+  const logs = MASTER_LOG.filter(([k]) => k <= w.t).slice(-4);
+  logs.forEach(([, text], i) => out.push([['Master › ', i === logs.length - 1 ? 'm' : 'd'], [text, i === logs.length - 1 ? '' : 'd']]));
+  return out;
+}
+
+/* option 3: chain of command */
+function tree(w) {
+  const out = [
+    [['◆ Master', 'm'], ['  '], ['███ ▮▮▮', 'o'], ['  '], [w.status, w.status === 'done' ? 'ok' : w.status.startsWith('sent') ? 'fix' : 'd']],
+    [['│  ', 'd'], ...progress(w), [`   ${w.elapsed}`, 'd']],
+    [['│', 'd']],
+  ];
+  w.agents.forEach((a, i) => {
+    const lastOne = i === w.agents.length - 1;
+    const stem = lastOne ? '└─ ' : '├─ ', cont = lastOne ? '   ' : '│  ';
+    const nameCls = a.flash ? 'inv' : a.st === 'wait' ? 'd' : a.st === 'done' ? '' : 'b';
+    out.push([[stem, 'd'], stIcon(a, w), [' '], [pad(a.name, 7), nameCls], [pad(a.task, 14), a.st === 'wait' ? 'd' : ''], mark(a), [' '], eff(a), ['  ' + a.pri, 'd']]);
+    if (a.st === 'run' || a.st === 'fix') out.push([[cont + '    ', 'd'], [a.st === 'fix' ? 'fixing ' : 'editing ', 'd'], [pad(tail(base(a.file), 18), 19)], ['+' + a.add, 'add'], [' '], ['−' + a.del, 'del']]);
+    if (a.st === 'review') out.push([[cont + '    ', 'd'], ['◆ Master is checking', 'rev']]);
+    if (a.tries > 1 && a.st !== 'done') out.push([[cont + '    ', 'd'], ['↑ sent back ×' + (a.tries - 1) + ': ', 'fix'], [a.note]]);
+    if (a.tries > 1 && a.st === 'done') out.push([[cont + '    ', 'd'], [`fixed on try ${a.tries}`, 'd']]);
+  });
+  out.push([], [['Master: ', 'm'], [w.log]]);
+  return out;
+}
+
+/* chat column (left side, identical in all three) */
+function chatHtml(t) {
+  return CHAT.filter(l => l.t <= t).slice(-16).map(l => {
+    let text = l.text, cursor = '';
+    if (l.type) {
+      const n = Math.floor(Math.min(1, (t - l.t) / l.type) * l.text.length);
+      text = l.text.slice(0, n);
+      if (n < l.text.length) cursor = '<span class="cur"> </span>';
+    }
+    return `<div>${l.cls ? `<span class="${l.cls}">${esc(text)}</span>` : esc(text)}${cursor}</div>`;
+  }).join('');
+}
+
+/* ---------- playback ---------- */
+const panes = [['p1', rail], ['p2', board], ['p3', tree]].map(([id, fn]) => [document.getElementById(id), fn]);
+const chats = document.querySelectorAll('[data-chat]');
+const scrub = document.getElementById('scrub'), clock = document.getElementById('clock'), playBtn = document.getElementById('play');
+const momentsEl = document.getElementById('moments');
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+let t = 0, speed = 1, playing = !reduce, prev = performance.now();
+
+MOMENTS.forEach(([k, label]) => {
+  const b = document.createElement('button'); b.type = 'button'; b.textContent = label; b.dataset.t = k;
+  b.onclick = () => { t = k + 0.01; draw(); };
+  momentsEl.appendChild(b);
+});
+
+function draw() {
+  const w = world(t);
+  for (const [el, fn] of panes) el.innerHTML = fn(w).map(html).join('\n');
+  const c = chatHtml(t); chats.forEach(el => { el.innerHTML = c; });
+  scrub.value = t; clock.textContent = w.elapsed;
+  let now = null; for (const b of momentsEl.children) { b.classList.remove('now'); if (+b.dataset.t <= t) now = b; }
+  now && now.classList.add('now');
+}
+function frame(ts) {
+  const dt = Math.min(0.1, (ts - prev) / 1000); prev = ts;
+  if (playing) { t += dt * speed; if (t > END) t = 0; draw(); }
+  requestAnimationFrame(frame);
+}
+playBtn.textContent = playing ? 'Pause' : 'Play';
+playBtn.onclick = () => { playing = !playing; playBtn.textContent = playing ? 'Pause' : 'Play'; };
+document.getElementById('restart').onclick = () => { t = 0; draw(); };
+document.querySelectorAll('[data-speed]').forEach(b => b.onclick = () => {
+  speed = +b.dataset.speed;
+  document.querySelectorAll('[data-speed]').forEach(x => x.setAttribute('aria-pressed', x === b));
+});
+scrub.oninput = () => { t = +scrub.value; draw(); };
+draw(); requestAnimationFrame(frame);
+</script>
+</body>
+</html>
