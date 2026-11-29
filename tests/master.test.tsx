@@ -1,6 +1,8 @@
 import { expect, test } from 'claude-code/testing'
 
-import { applyPlan, approve, newRun, onReport, onSpawn, onTool, onVerdict, masterStatus } from '../hooks/logic'
+import {
+  applyCosts, applyPlan, approve, masterCost, masterStatus, money, newRun, onReport, onSpawn, onTool, onVerdict, taskCost, totalCost,
+} from '../hooks/logic'
 import { band, panel } from '../hooks/draw'
 
 const PANE = {
@@ -77,8 +79,8 @@ test('the panel and band draw every state inside their width', async () => {
     expect(text).toContain('Nova')
     expect(text).toContain('sent back, try 2/3: card overflows on mobile')
   }
-  const line = band(run, 500, 60).map(s => s[0]).join('')
-  expect([...line].length).toBeLessThanOrEqual(60)
+  const line = band(run, 500, 90).map(s => s[0]).join('')
+  expect([...line].length).toBeLessThanOrEqual(90)
   expect(line).toContain('Pixel sent back')
 })
 
@@ -131,4 +133,27 @@ test('the pane invites a run when there is none', async ($, on) => {
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
   expect(await ui.find({ type: 'Text', text: /\/master <task>/ })).toBeTruthy()
   await ui.unmount()
+})
+
+test('cost: each agent its own (every try summed), Master the rest, shown beside the name', async () => {
+  let run = approve(applyPlan(newRun('x', 0, 1.5), PLAN.slice(0, 2), 1), 2)
+  run = onSpawn(run, 'Nova: DB schema', '', 'n1', 10)
+  run = onSpawn(run, 'Pixel: job card UI', '', 'p1', 10)
+  run = onReport(run, 'n1', 'completed', 20)
+  run = onVerdict(run, 'Nova', 'sent_back', 'fix it', 21)
+  run = onSpawn(run, 'Nova: DB schema', '', 'n2', 22)
+  // the session started this run at $1.50; an agent from another run is ignored
+  run = applyCosts(run, 4.0, { n1: 0.8, n2: 0.4, p1: 0.25, other: 9 })
+  const nova = run.tasks.find(t => t.name === 'Nova')!
+  expect(Math.round((taskCost(run, nova)) * 100) / 100).toBe(1.2)
+  expect(Math.round((totalCost(run)) * 100) / 100).toBe(2.5)
+  expect(Math.round((masterCost(run)) * 100) / 100).toBe(1.05)
+  expect([money(0.004), money(1.2), money(12.34), money(123)]).toEqual(['$0.00', '$1.20', '$12.3', '$123'])
+
+  const text = panel(run, 30, 48, 40).map(l => l.map(s => s[0]).join('')).join('\n')
+  expect(text).toContain('◆ Master $1.05')
+  expect(text).toContain('total $2.50')
+  expect(text).toMatch(/Nova\s+\$1\.20/)
+  expect(text).toMatch(/Pixel\s+\$0\.25/)
+  for (const l of panel(run, 30, 48, 40)) expect([...l.map(s => s[0]).join('')].length).toBeLessThanOrEqual(64)
 })

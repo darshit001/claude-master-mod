@@ -37,7 +37,7 @@
   .bar { height: 30px; display: flex; align-items: center; gap: 7px; padding: 0 12px; background: #1f1f27; }
   .bar i { width: 11px; height: 11px; border-radius: 50%; background: #3a3a46; }
   .bar span { margin-left: 10px; color: var(--dim); font: 12px "Cascadia Code", Consolas, monospace; }
-  .split { display: grid; grid-template-columns: 1fr 50ch; height: 640px; }
+  .split { display: grid; grid-template-columns: 1fr 54ch; height: 640px; }
   .mono { font-family: "Cascadia Mono", "Cascadia Code", "DejaVu Sans Mono", Consolas, "Segoe UI Symbol", monospace; font-size: 14px; }
   .chat { color: var(--fg); padding: 14px 16px; line-height: 1.5; border-right: 1px solid var(--line); display: flex; flex-direction: column; justify-content: flex-end; white-space: pre-wrap; overflow: hidden; }
   .pane { background: var(--pane); color: var(--fg); padding: 14px 16px; overflow: hidden; }
@@ -48,12 +48,15 @@
   .o{color:var(--opus)} .s{color:var(--sonnet)} .h{color:var(--haiku)}
   .ok{color:var(--done)} .run{color:var(--run)} .fix{color:var(--fix)} .bad{color:var(--fail)} .rev{color:var(--rev)}
   .d{color:var(--dim)} .w{color:var(--wire)} .b{color:#fff;font-weight:700} .m{color:#fff;font-weight:700}
-  .add{color:var(--done)} .del{color:var(--fail)}
+  .add{color:var(--done)} .del{color:var(--fail)} .cost{color:#e8c872}
   .inv{background:var(--fix);color:#1a1a21;font-weight:700}
   .cur{background:var(--fg);color:var(--term)}
 
   .notes { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 10px 28px; margin-top: 18px; color: var(--muted); font-size: 15px; }
   .notes b { color: var(--ink); font-weight: 600; }
+  .shot header, .shot .controls, .shot .notes { display: none; }
+  .shot section.wrap { margin: 0; padding: 16px; max-width: none; }
+  .shot { background: #0f0f14; }
   @media (max-width: 960px) {
     .split { grid-template-columns: 1fr; height: auto; }
     .chat { height: 200px; border-right: 0; border-bottom: 1px solid var(--line); }
@@ -106,6 +109,8 @@
 const END = 31, DONE_AT = 28, SCALE = 9;
 const MODELS = { o: ['███', 'Opus'], s: ['▓▓ ', 'Sonnet'], h: ['░  ', 'Haiku'] };
 const EFFORT = { 3: '▮▮▮', 2: '▮▮▯', 1: '▮▯▯' };
+const RATE = { o: 0.046, s: 0.013, h: 0.002 };   // demo dollars per second of work
+const money = u => u >= 10 ? '$' + u.toFixed(1) : '$' + u.toFixed(2);
 const AGENTS = [
   { name: 'Atlas', task: 'plan', model: 'o', effort: 3, pri: '', files: ['docs/superpowers/plans/jobs-page.md'],
     kf: [[2, 'run'], [5.2, 'review'], [6, 'done']] },
@@ -179,12 +184,14 @@ function agentAt(a, t) {
     file: active ? list[Math.floor((t - since) / 1.3) % list.length] : null,
     add: Math.floor(worked * 8.5) + (a.model === 'h' ? 3 : 6), del: Math.floor(worked * 1.6),
     dur: fmt((doneAt - firstRun) * SCALE),
+    usd: Math.max(0, Math.min(t, doneAt) - firstRun) * RATE[a.model],
     flash: st === 'fix' && t - since < 1.6 && Math.floor(t * 5) % 2 === 0 };
 }
 function world(t) {
   const agents = AGENTS.map(a => agentAt(a, t));
   const shown = agents.filter(Boolean);
   return { t, agents, shown, status: last(MASTER_STATUS, t), log: last(MASTER_LOG, t),
+    masterUsd: Math.min(t, DONE_AT) * 0.021,
     elapsed: fmt(Math.min(t, DONE_AT) * SCALE), done: shown.filter(a => a.st === 'done').length,
     spin: '⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏'[Math.floor(t * 11) % 10] };
 }
@@ -301,8 +308,8 @@ const stIcon = (a, w) => ({ wait: ['○', 'd'], run: [w.spin, 'run'], fix: ['↺
 function headLines(w) {
   const statusCls = w.status === 'done' ? 'ok' : w.status.startsWith('sent') ? 'fix' : 'd';
   return [
-    [['◆ Master', 'm'], ['  '], ['███ ▮▮▮', 'o'], ['  '], [pad(w.status, 20), statusCls], [w.elapsed.padStart(9), 'd']],
-    [['▰'.repeat(w.done), 'ok'], ['▱'.repeat(5 - w.done), 'd'], [` ${w.done} of 5 done`, 'd'], ['   jobs page', 'd']],
+    [['◆ Master ', 'm'], [pad(money(w.masterUsd), 7), 'cost'], ['███ ▮▮▮', 'o'], ['  '], [pad(w.status, 18), statusCls], [w.elapsed.padStart(9), 'd']],
+    [['▰'.repeat(w.done), 'ok'], ['▱'.repeat(5 - w.done), 'd'], [` ${w.done} of 5 done  `, 'd'], ['total ' + money(w.masterUsd + w.shown.reduce((n, a) => n + a.usd, 0)), 'cost'], ['  jobs page', 'd']],
   ];
 }
 function labelLine(w) {
@@ -323,7 +330,7 @@ function treeLines(w) {
     const lastOne = i === w.shown.length - 1;
     const stem = lastOne ? '└─ ' : '├─ ', cont = lastOne ? '   ' : '│  ';
     const nameCls = a.flash ? 'inv' : a.st === 'wait' ? 'd' : a.st === 'done' ? '' : 'b';
-    out.push([[stem, 'd'], stIcon(a, w), [' '], [pad(a.name, 7), nameCls], [pad(a.task, 13), a.st === 'wait' ? 'd' : ''], mark(a), [' '], eff(a), ['  ' + pad(a.pri, 3), 'd'], [a.st === 'done' ? a.dur.padStart(8) : '', 'd']]);
+    out.push([[stem, 'd'], stIcon(a, w), [' '], [pad(a.name, 7), nameCls], [pad(a.st === 'wait' ? '' : money(a.usd), 7), 'cost'], [pad(a.task, 12), a.st === 'wait' ? 'd' : ''], mark(a), [' '], eff(a), ['  ' + pad(a.pri, 3), 'd'], [a.st === 'done' ? a.dur.padStart(7) : '', 'd']]);
     if (a.st === 'run' || a.st === 'fix') out.push([[cont + '    ', 'd'], [a.st === 'fix' ? 'fixing  ' : 'editing ', 'd'], [pad(tail(base(a.file), 18), 19)], ['+' + a.add, 'add'], [' '], ['−' + a.del, 'del']]);
     if (a.st === 'review') out.push([[cont + '    ', 'd'], ['◆ Master is checking', 'rev']]);
     if (a.tries > 1 && a.st !== 'done') out.push([[cont + '    ', 'd'], [`↑ sent back, try ${a.tries}/3: `, 'fix'], [a.note]]);
@@ -352,6 +359,9 @@ const $ = id => document.getElementById(id);
 const scrub = $('scrub'), clock = $('clock'), playBtn = $('play'), momentsEl = $('moments');
 const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
 let t = 0, speed = 1, playing = !reduce, prev = performance.now();
+const query = new URLSearchParams(location.search);
+if (query.has('t')) { t = +query.get('t'); playing = false; }
+if (query.has('shot')) document.body.classList.add('shot');
 MOMENTS.forEach(([k, label]) => {
   const b = document.createElement('button'); b.type = 'button'; b.textContent = label; b.dataset.t = k;
   b.onclick = () => { t = k + 0.01; draw(); }; momentsEl.appendChild(b);

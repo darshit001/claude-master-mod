@@ -1,6 +1,6 @@
 // The panel's drawing as rows of colored text: the braille map, the tree, the band.
 import type { Run, Task } from '../types'
-import { masterStatus } from './logic'
+import { masterCost, masterStatus, money, taskCost, totalCost } from './logic'
 
 export type Seg = readonly [text: string, color?: string, bold?: boolean]
 export type Line = readonly Seg[]
@@ -8,7 +8,7 @@ export type Line = readonly Seg[]
 export const C = {
   opus: '#b392ff', sonnet: '#6db3ff', haiku: '#a3a3ae',
   ok: '#6fd39a', run: '#5fd7e0', fix: '#f2b84b', fail: '#ff6b6b', rev: '#f5f5f7',
-  text: '#d6d6dc', dim: '#7a7a86', wire: '#4a4a58', add: '#6fd39a', del: '#ff6b6b',
+  text: '#d6d6dc', dim: '#7a7a86', wire: '#4a4a58', add: '#6fd39a', del: '#ff6b6b', cost: '#e8c872',
 } as const
 const MARK = { opus: '███', sonnet: '▓▓ ', haiku: '░  ' } as const
 const EFFORT = { high: '▮▮▮', medium: '▮▮▯', low: '▮▯▯' } as const
@@ -52,10 +52,12 @@ export function header(run: Run, now: number, cols: number): Line[] {
   const total = Math.max(1, work.length)
   const done = work.filter(t => t.status === 'done').length
   const elapsed = fmt((run.endedAt ?? now) - run.startedAt)
-  const left = 9 + 2 + 7 + 2
+  const own = pad(money(masterCost(run)), 7)
+  const left = 9 + 7 + 7 + 2
+  const sum = `total ${money(totalCost(run))}`
   return [
-    [['◆ Master', C.rev, true], ['  '], ['███ ▮▮▮', C.opus], ['  '], [pad(status, Math.max(8, cols - left - 9)), statusColor], [elapsed.padStart(8), C.dim]],
-    [['▰'.repeat(Math.min(done, 12)), C.ok], ['▱'.repeat(Math.min(total - done, 12)), C.dim], [` ${done} of ${total} done   `, C.dim], [pad(run.goal, Math.max(4, cols - 26)), C.dim]],
+    [['◆ Master ', C.rev, true], [own, C.cost], ['███ ▮▮▮', C.opus], ['  '], [pad(status, Math.max(8, cols - left - 9)), statusColor], [elapsed.padStart(8), C.dim]],
+    [['▰'.repeat(Math.min(done, 12)), C.ok], ['▱'.repeat(Math.min(total - done, 12)), C.dim], [` ${done} of ${total} done  `, C.dim], [sum, C.cost, true], ['  '], [pad(run.goal, Math.max(4, cols - 30 - sum.length)), C.dim]],
   ] as Line[]
 }
 
@@ -197,13 +199,15 @@ export function map(run: Run, now: number, cols: number, motion = true): Line[] 
 /* ---------- the tree of agents ---------- */
 export function tree(run: Run, now: number, cols: number): Line[] {
   const out: Line[] = []
-  const taskW = Math.max(8, Math.min(18, cols - 33))
+  const taskW = Math.max(8, Math.min(18, cols - 40))
   run.tasks.forEach((t, i) => {
     const last = i === run.tasks.length - 1
     const stem = last ? '└─ ' : '├─ ', cont = last ? '   ' : '│  '
     const nameColor = flashing(t, now) ? C.fix : t.status === 'wait' ? C.dim : C.text
     const dur = t.status === 'done' && t.startedAt !== null && t.endedAt !== null ? fmt(t.endedAt - t.startedAt).padStart(8) : ''
+    const usd = taskCost(run, t)
     out.push([[stem, C.dim], icon(t, now), [' '], [pad(t.name, 7), nameColor, t.status !== 'done' && t.status !== 'wait'],
+      [pad(t.agentIds.length ? money(usd) : '', 7), C.cost],
       [pad(t.title, taskW), t.status === 'wait' ? C.dim : C.text], [MARK[t.model], modelColor(t)], [' '], [EFFORT[t.effort], modelColor(t)],
       ['  ' + t.priority, C.dim], [dur, C.dim]])
     const sub = cont + '    '
@@ -249,7 +253,7 @@ export function panel(run: Run | null, now: number, cols: number, rows: number, 
 export function band(run: Run, now: number, cols: number): Line {
   const work = run.tasks.filter(t => t.name !== 'Atlas' || run.tasks.length === 1)
   const done = work.filter(t => t.status === 'done').length
-  const segs: Seg[] = [['◆ Master  ', C.rev, true]]
+  const segs: Seg[] = [['◆ Master ', C.rev, true], [money(totalCost(run)) + '  ', C.cost]]
   if (run.phase === 'planning') segs.push([spin(now) + ' planning ', C.opus], [run.goal, C.dim])
   else if (run.phase === 'awaiting') segs.push([`Plan ready: ${work.length} tasks. `, C.text], ['Type go to start.', C.fix, true])
   else if (run.phase === 'done') segs.push([`Done in ${fmt((run.endedAt ?? now) - run.startedAt)}. `, C.ok], [`${done} approved, ${run.tasks.filter(t => t.tries > 1).length} sent back, ${run.tasks.filter(t => t.status === 'fail').length} failed`, C.dim])
@@ -258,7 +262,7 @@ export function band(run: Run, now: number, cols: number): Line {
     for (const t of run.tasks) {
       if (t.status === 'review') segs.push(['◆ ' + t.name + ' review  ', C.rev])
       else if (t.status === 'fix' && !t.verb) segs.push(['↺ ' + t.name + ' sent back  ', C.fix])
-      else if (isWorking(t)) segs.push([spin(now) + ' ' + t.name + ' ', modelColor(t)], [(t.file ? base(t.file) : t.verb ?? '') + '  ', C.dim])
+      else if (isWorking(t)) segs.push([spin(now) + ' ' + t.name + ' ', modelColor(t)], [money(taskCost(run, t)) + ' ', C.cost], [(t.file ? base(t.file) : t.verb ?? '') + '  ', C.dim])
     }
   }
   // keep to the width

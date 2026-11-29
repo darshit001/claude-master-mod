@@ -45,7 +45,7 @@ function makeTask(name: string, title: string, complexity: Level, priority: Prio
   return {
     name, title, priority, complexity, ...ROUTE[complexity],
     status: 'wait', tries: 1, note: null, verb: null, file: null, adds: 0, dels: 0, files: [],
-    agentId: null, startedAt: null, endedAt: null, pulse: null,
+    agentId: null, agentIds: [], startedAt: null, endedAt: null, pulse: null,
   }
 }
 
@@ -55,9 +55,27 @@ const setTask = (run: Run, name: string, fn: (t: Task) => Task): Run => ({
 })
 const pulse = (at: number, kind: PulseKind) => ({ at, kind })
 
-export function newRun(goal: string, now: number): Run {
-  return { goal, phase: 'planning', startedAt: now, endedAt: null, summary: null, log: [{ at: now, text: 'Planning.' }], tasks: [] }
+export function newRun(goal: string, now: number, sessionUsd = 0): Run {
+  return {
+    goal, phase: 'planning', startedAt: now, endedAt: null, summary: null, log: [{ at: now, text: 'Planning.' }], tasks: [],
+    baseUsd: sessionUsd, sessionUsd, costs: {},
+  }
 }
+
+/* ---------- cost ---------- */
+
+/** A new reading: the session's total and each agent's own, kept for this run's agents only. */
+export function applyCosts(run: Run, sessionUsd: number, agents: Record<string, number>): Run {
+  const ids = new Set(run.tasks.flatMap(t => t.agentIds))
+  const costs = { ...run.costs }
+  for (const [id, usd] of Object.entries(agents)) if (ids.has(id)) costs[id] = usd
+  return { ...run, sessionUsd: Math.max(run.sessionUsd, sessionUsd), costs }
+}
+export const taskCost = (run: Run, t: Task) => t.agentIds.reduce((n, id) => n + (run.costs[id] ?? 0), 0)
+export const totalCost = (run: Run) => Math.max(0, run.sessionUsd - run.baseUsd)
+/** Master's own: the run's total less what its agents spent. */
+export const masterCost = (run: Run) => Math.max(0, totalCost(run) - run.tasks.reduce((n, t) => n + taskCost(run, t), 0))
+export const money = (usd: number) => (usd >= 100 ? `$${Math.round(usd)}` : usd >= 10 ? `$${usd.toFixed(1)}` : `$${usd.toFixed(2)}`)
 
 export type PlanItem = { name?: unknown; title?: unknown; priority?: unknown; complexity?: unknown }
 
@@ -98,6 +116,7 @@ export function onSpawn(run: Run, description: string, prompt: string, agentId: 
     status: retry ? 'fix' : 'run',
     tries: retry ? Math.min(t.tries + (t.status === 'fix' ? 0 : 1), 9) : t.tries,
     agentId: agentId ?? t.agentId,
+    agentIds: agentId && !t.agentIds.includes(agentId) ? [...t.agentIds, agentId] : t.agentIds,
     startedAt: t.startedAt ?? now,
     endedAt: null, verb: 'starting', file: null,
     pulse: pulse(now, 'out'),

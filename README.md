@@ -2,6 +2,10 @@
 
 Type `/master <task>`. Master plans the task, hands each part to its own named agent, reviews the work, and reports back. A live panel beside the chat shows it all as it happens.
 
+![The Master panel beside the chat: a braille map of Master and its agents, a tree with each agent's live cost, model and current file, and Master's latest updates](docs/panel.png)
+
+<sub>Mid-run: Master has just sent Echo back to add a missing auth check, while Pixel is still working. Open `mockups/panel-final.html` in a browser to watch a whole run play.</sub>
+
 ## How a run goes
 
 1. **You start it:** `/master build the jobs page`.
@@ -29,6 +33,7 @@ Type `/master <task>`. Master plans the task, hands each part to its own named a
   - **Each agent's ring:** empty while waiting, beating in its model's color while working, solid once approved, amber when sent back.
   - **Dots on the lines:** they fly down when Master hands out a task, and up when an agent reports.
 - **The tree below** lists each agent: its task, model, effort and priority, what it's editing right now with `+added −removed` lines, and any send-back note.
+- **Live cost** in US dollars, refreshed every 2 seconds: next to each agent's name (all of its tries added together), next to Master (its own share), and the run's total in the header and the band. These are Claude Code's own estimates, as `/cost` shows them, not your bill.
 - **Master's latest updates** sit at the bottom.
 
 When the panel is hidden, a one-line band above the prompt shows the same progress. Claude Code opens a side panel by itself only when the terminal is at least 144 columns wide; `/master` opens it at any width.

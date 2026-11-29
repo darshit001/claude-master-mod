@@ -22,6 +22,8 @@ export type Task = {
   dels: number
   files: string[]
   agentId: string | null
+  /** Every agent run this task had, one per try: its cost is theirs summed. */
+  agentIds: string[]
   startedAt: number | null
   endedAt: number | null
   pulse: { at: number; kind: PulseKind } | null
@@ -39,6 +41,11 @@ export type Run = {
   summary: string | null
   log: { at: number; text: string }[]
   tasks: Task[]
+  /** The session's cost in US dollars when the run began, and the latest reading. */
+  baseUsd: number
+  sessionUsd: number
+  /** Each agent run's own cost in US dollars, by agent id. */
+  costs: Record<string, number>
 }
 
 declare module 'claude-code' {

@@ -4,7 +4,7 @@ import type { EngineInterface, Register } from 'claude-code'
 import type { Run } from '../types'
 import { band, panel } from './draw'
 import {
-  ROUTE, applyPlan, approve, findTask, finish, isLive, isMoving, newRun, onReport, onSpawn, onTool,
+  ROUTE, applyCosts, applyPlan, approve, findTask, finish, isLive, isMoving, newRun, onReport, onSpawn, onTool,
   onVerdict, parseName, stop, taskOfAgent, type PlanItem, type Verdict,
 } from './logic'
 import { protocol } from './protocol'
@@ -12,11 +12,25 @@ import { protocol } from './protocol'
 const PANE = 'master'
 const TITLE = 'Master'
 // Change the tag when Run's fields change: an older stored run is then dropped.
-const runAtom = atom({ plugin: 'master', key: 'run' } as const, null, { shape: 'run-1' })
+const runAtom = atom({ plugin: 'master', key: 'run' } as const, null, { shape: 'run-2' })
 const tickAtom = atom({ plugin: 'master', key: 'tick' } as const, 0)
 
 const TOOL = { plan: 'mcp__master__plan', review: 'mcp__master__review', finish: 'mcp__master__finish' } as const
 const BAND_AFTER_DONE_MS = 2 * 60 * 1000
+const COST_EVERY_MS = 2000
+const COST_AFTER_DONE_MS = 15000
+
+const sessionUsd = async ($: EngineInterface) => {
+  try { return (await $.session.usage()).cost?.usd ?? 0 } catch { return 0 }
+}
+
+/** Read the session's total and each agent's own cost into the run. */
+async function readCosts($: EngineInterface) {
+  const agents: Record<string, number> = {}
+  for (const a of await $.agent.list()) if (a.cost) agents[a.id] = a.cost.usd
+  const usd = await sessionUsd($)
+  await update($, runAtom, run => (run ? applyCosts(run, usd, agents) : run))
+}
 
 const change = (
   $: EngineInterface,
@@ -82,6 +96,16 @@ export const register: Register = on => {
         if (isMoving(await read($, runAtom), now)) await update($, tickAtom, () => now)
       })()
     })
+    // The cost clock: each agent's spend, live while a run goes and a little after.
+    $.clock.every(COST_EVERY_MS, () => {
+      void (async () => {
+        const run = await read($, runAtom)
+        if (!run) return
+        const now = await $.clock.now()
+        const live = run.phase === 'planning' || run.phase === 'awaiting' || run.phase === 'running'
+        if (live || (run.endedAt !== null && now - run.endedAt < COST_AFTER_DONE_MS)) await readCosts($)
+      })().catch(() => undefined)
+    })
 
     if (isLive(await read($, runAtom))) void $.ui.open({ id: PANE, title: TITLE })
     return next(e)
@@ -99,7 +123,8 @@ export const register: Register = on => {
     await $.ui.open({ id: PANE, title: TITLE })
     if (!args) return { text: isLive(current) ? 'Master panel opened.' : 'Type /master <task> to start a run.' }
     const now = await $.clock.now()
-    await update($, runAtom, () => newRun(args, now))
+    const base = await sessionUsd($)
+    await update($, runAtom, () => newRun(args, now, base))
     // A command can't submit while it holds the prompt: send the kickoff just after.
     $.clock.after(50, () => { void $.prompt.submit({ text: `Master run: ${args}`, asUser: true }) })
     return { text: `Master is planning: ${args}` }
