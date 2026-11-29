@@ -1,5 +1,5 @@
 // What a run is and how each event moves it. Pure: no `$`, so it is easy to test.
-import type { Level, Model, Phase, Priority, PulseKind, Run, Task } from '../types'
+import type { Kind, Level, Model, Phase, Priority, PulseKind, Run, Task } from '../types'
 
 export const MAX_TRIES = 3
 export const PLANNER = 'Atlas'
@@ -10,6 +10,26 @@ export const ROUTE: Record<Level, { model: Model; effort: Level }> = {
   medium: { model: 'sonnet', effort: 'medium' },
   low: { model: 'haiku', effort: 'low' },
 }
+
+/** A task's kind decides which oh-my-claudecode agent type the mod spawns for it. */
+export const AGENT_TYPE: Record<Kind, string> = {
+  code: 'oh-my-claudecode:executor',
+  ui: 'oh-my-claudecode:designer',
+  test: 'oh-my-claudecode:test-engineer',
+  docs: 'oh-my-claudecode:writer',
+  research: 'oh-my-claudecode:explore',
+  plan: 'oh-my-claudecode:planner',
+}
+/** A short label for the kind, shown in the panel. */
+export const KIND_LABEL: Record<Kind, string> = {
+  code: 'exec', ui: 'design', test: 'test', docs: 'docs', research: 'explore', plan: 'plan',
+}
+
+/** The reserved agent name for a dedicated reviewer: "Review: <TaskName>". */
+export const REVIEWER_NAME = 'Review'
+export const REVIEWER_TYPE = 'oh-my-claudecode:code-reviewer'
+/** A P1 or high-complexity task is reviewed by a code-reviewer agent, not by Master itself. */
+export const needsReview = (t: Task) => t.kind !== 'plan' && (t.priority === 'P1' || t.complexity === 'high')
 
 export const isLive = (run: Run | null): run is Run =>
   run !== null && (run.phase === 'planning' || run.phase === 'awaiting' || run.phase === 'running')
@@ -24,6 +44,18 @@ export const asPriority = (v: unknown): Priority => {
   const s = String(v ?? '').toUpperCase()
   return (PRIORITIES as readonly string[]).includes(s) ? (s as Priority) : 'P2'
 }
+const KINDS: readonly Kind[] = ['code', 'ui', 'test', 'docs', 'research', 'plan']
+export const asKind = (v: unknown, fallback: Kind = 'code'): Kind => {
+  const s = String(v ?? '').toLowerCase()
+  return (KINDS as readonly string[]).includes(s) ? (s as Kind) : fallback
+}
+
+/** "Review: Nova" is a dedicated reviewer; its target is the task name. */
+export function reviewerTarget(description: string): string | null {
+  const p = parseName(description)
+  return p && same(p.name, REVIEWER_NAME) ? p.title.trim() : null
+}
+export const isReviewerDesc = (description: string) => reviewerTarget(description) !== null
 
 /** "Nova: DB schema" → { name: "Nova", title: "DB schema" }. */
 export function parseName(description: string): { name: string; title: string } | null {
@@ -40,12 +72,13 @@ export function complexityIn(prompt: string): Level | null {
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 export const findTask = (run: Run, name: string) => run.tasks.find(t => same(t.name, name))
 export const taskOfAgent = (run: Run, agentId: string) => run.tasks.find(t => t.agentId === agentId)
+export const taskOfReviewer = (run: Run, agentId: string) => run.tasks.find(t => t.reviewId === agentId || t.reviewIds.includes(agentId))
 
-function makeTask(name: string, title: string, complexity: Level, priority: Priority): Task {
+function makeTask(name: string, title: string, kind: Kind, complexity: Level, priority: Priority): Task {
   return {
-    name, title, priority, complexity, ...ROUTE[complexity],
+    name, title, kind, priority, complexity, ...ROUTE[complexity],
     status: 'wait', tries: 1, note: null, verb: null, file: null, adds: 0, dels: 0, files: [],
-    agentId: null, agentIds: [], startedAt: null, endedAt: null, pulse: null,
+    agentId: null, agentIds: [], reviewId: null, reviewIds: [], startedAt: null, endedAt: null, pulse: null,
   }
 }
 
@@ -66,18 +99,20 @@ export function newRun(goal: string, now: number, sessionUsd = 0): Run {
 
 /** A new reading: the session's total and each agent's own, kept for this run's agents only. */
 export function applyCosts(run: Run, sessionUsd: number, agents: Record<string, number>): Run {
-  const ids = new Set(run.tasks.flatMap(t => t.agentIds))
+  const ids = new Set(run.tasks.flatMap(t => [...t.agentIds, ...t.reviewIds]))
   const costs = { ...run.costs }
   for (const [id, usd] of Object.entries(agents)) if (ids.has(id)) costs[id] = usd
   return { ...run, sessionUsd: Math.max(run.sessionUsd, sessionUsd), costs }
 }
 export const taskCost = (run: Run, t: Task) => t.agentIds.reduce((n, id) => n + (run.costs[id] ?? 0), 0)
+/** What the dedicated reviewer agents spent on this task. */
+export const reviewCost = (run: Run, t: Task) => t.reviewIds.reduce((n, id) => n + (run.costs[id] ?? 0), 0)
 export const totalCost = (run: Run) => Math.max(0, run.sessionUsd - run.baseUsd)
 /** Master's own: the run's total less what its agents spent. */
 export const masterCost = (run: Run) => Math.max(0, totalCost(run) - run.tasks.reduce((n, t) => n + taskCost(run, t), 0))
 export const money = (usd: number) => (usd >= 100 ? `$${Math.round(usd)}` : usd >= 10 ? `$${usd.toFixed(1)}` : `$${usd.toFixed(2)}`)
 
-export type PlanItem = { name?: unknown; title?: unknown; priority?: unknown; complexity?: unknown }
+export type PlanItem = { name?: unknown; title?: unknown; kind?: unknown; priority?: unknown; complexity?: unknown }
 
 /** Master's plan: the tasks, then wait for "go". */
 export function applyPlan(run: Run, items: readonly PlanItem[], now: number): Run {
@@ -89,8 +124,8 @@ export function applyPlan(run: Run, items: readonly PlanItem[], now: number): Ru
     if (!name || used.has(name.toLowerCase())) return []
     used.add(name.toLowerCase())
     const old = findTask(run, name)
-    const fresh = makeTask(name, String(item.title ?? name).trim().slice(0, 60), asLevel(item.complexity), asPriority(item.priority))
-    return [old ? { ...old, title: fresh.title, priority: fresh.priority, complexity: fresh.complexity, model: fresh.model, effort: fresh.effort } : fresh]
+    const fresh = makeTask(name, String(item.title ?? name).trim().slice(0, 60), asKind(item.kind), asLevel(item.complexity), asPriority(item.priority))
+    return [old ? { ...old, title: fresh.title, kind: fresh.kind, priority: fresh.priority, complexity: fresh.complexity, model: fresh.model, effort: fresh.effort } : fresh]
   })
   return log({ ...run, phase: 'awaiting', tasks: [...planner, ...tasks] }, now, `Plan ready: ${tasks.length} task${tasks.length === 1 ? '' : 's'}. Type go to start.`)
 }
@@ -102,12 +137,12 @@ export function approve(run: Run, now: number): Run {
 /** An agent starts: a planned task's first try, its next try after a send-back, or one the plan lacks. */
 export function onSpawn(run: Run, description: string, prompt: string, agentId: string | null, now: number): Run {
   const parsed = parseName(description)
-  if (!parsed) return run
+  if (!parsed || same(parsed.name, REVIEWER_NAME)) return run
   let next = run
   if (!findTask(next, parsed.name)) {
     const isPlanner = same(parsed.name, PLANNER)
     const level = complexityIn(prompt) ?? (isPlanner ? 'high' : 'medium')
-    next = { ...next, tasks: [...next.tasks, makeTask(parsed.name, isPlanner ? 'plan' : parsed.title, level, isPlanner ? 'P1' : 'P2')] }
+    next = { ...next, tasks: [...next.tasks, makeTask(parsed.name, isPlanner ? 'plan' : parsed.title, isPlanner ? 'plan' : 'code', level, isPlanner ? 'P1' : 'P2')] }
   }
   const task = findTask(next, parsed.name)!
   const retry = task.status === 'fix' || task.status === 'review' || task.status === 'done' || task.status === 'fail'
@@ -154,6 +189,26 @@ export function onReport(run: Run, agentId: string, status: 'completed' | 'faile
   }))
   if (same(task.name, PLANNER)) return log(next, now, 'Atlas handed in the plan.')
   return log(next, now, `${task.name} reported. Reviewing.`)
+}
+
+/** Master started a code-reviewer agent on a task. */
+export function onReviewerSpawn(run: Run, targetName: string, agentId: string | null, now: number): Run {
+  const task = findTask(run, targetName)
+  if (!task) return run
+  const next = setTask(run, task.name, t => ({
+    ...t,
+    reviewId: agentId ?? t.reviewId,
+    reviewIds: agentId && !t.reviewIds.includes(agentId) ? [...t.reviewIds, agentId] : t.reviewIds,
+  }))
+  return log(next, now, `code-reviewer is checking ${task.name}.`)
+}
+
+/** The code-reviewer reported back; Master now has its findings and records a verdict. */
+export function onReviewerReport(run: Run, agentId: string, now: number): Run {
+  const task = taskOfReviewer(run, agentId)
+  if (!task) return run
+  const next = setTask(run, task.name, t => (t.reviewId === agentId ? { ...t, reviewId: null } : t))
+  return log(next, now, `Review of ${task.name} is in.`)
 }
 
 export type Verdict = 'approved' | 'sent_back' | 'failed'

@@ -1,7 +1,8 @@
 import { expect, test } from 'claude-code/testing'
 
 import {
-  applyCosts, applyPlan, approve, masterCost, masterStatus, money, newRun, onReport, onSpawn, onTool, onVerdict, taskCost, totalCost,
+  applyCosts, applyPlan, approve, masterCost, masterStatus, money, newRun, onReport, onReviewerReport, onReviewerSpawn,
+  onSpawn, onTool, onVerdict, reviewCost, taskCost, totalCost,
 } from '../hooks/logic'
 import { band, panel } from '../hooks/draw'
 
@@ -16,9 +17,9 @@ const PANE = {
 } as const
 
 const PLAN = [
-  { name: 'Nova', title: 'DB schema', priority: 'P1', complexity: 'high' },
-  { name: 'Pixel', title: 'job card UI', priority: 'P2', complexity: 'medium' },
-  { name: 'Quill', title: 'README', priority: 'P3', complexity: 'low' },
+  { name: 'Nova', title: 'DB schema', kind: 'code', priority: 'P1', complexity: 'high' },
+  { name: 'Pixel', title: 'job card UI', kind: 'ui', priority: 'P2', complexity: 'medium' },
+  { name: 'Quill', title: 'README', kind: 'docs', priority: 'P3', complexity: 'low' },
 ]
 
 /* ---------- the run, step by step (pure) ---------- */
@@ -84,6 +85,30 @@ test('the panel and band draw every state inside their width', async () => {
   expect(line).toContain('Pixel sent back')
 })
 
+test('a P1/high task gets a code-reviewer agent whose findings drive the verdict', async () => {
+  let run = approve(applyPlan(newRun('x', 0), PLAN.slice(0, 1), 1), 2) // Nova: P1, high
+  run = onSpawn(run, 'Nova: DB schema', '', 'a1', 10)
+  run = onReport(run, 'a1', 'completed', 20)
+  expect(run.tasks[0]?.status).toBe('review')
+
+  run = onReviewerSpawn(run, 'Nova', 'r1', 25)
+  expect(run.tasks[0]?.reviewId).toBe('r1')
+  const text = panel(run, 26, 56, 40).map(l => l.map(s => s[0]).join('')).join('\n')
+  expect(text).toContain('code-reviewer checking')
+
+  run = onReviewerReport(run, 'r1', 30)
+  expect(run.tasks[0]?.reviewId).toBe(null)
+  expect(run.tasks[0]?.reviewIds).toEqual(['r1'])
+
+  run = onVerdict(run, 'Nova', 'sent_back', 'missing index', 31)
+  expect(run.tasks[0]).toMatchObject({ status: 'fix', tries: 2 })
+
+  // the reviewer's own spend counts toward the task and the run
+  run = applyCosts(run, 3, { a1: 0.5, r1: 0.2 })
+  expect(Math.round(reviewCost(run, run.tasks[0]!) * 100) / 100).toBe(0.2)
+  expect(Math.round(taskCost(run, run.tasks[0]!) * 100) / 100).toBe(0.5)
+})
+
 /* ---------- through the engine ---------- */
 
 type TestOn = Parameters<Extract<Parameters<typeof test>[1], (...a: never[]) => unknown>>[1]
@@ -120,6 +145,7 @@ test('/master holds agents until go, then routes each by complexity', async ($, 
   await $.tool.call({ tool: 'Agent', description: 'Nova: DB schema', prompt: 'do it', subagent_type: 'general-purpose', model: 'haiku' } as never)
   await $.tool.call({ tool: 'Agent', description: 'Quill: README', prompt: 'do it', subagent_type: 'general-purpose' } as never)
   expect(seen.agent.map(a => `${a.model}/${a.effort}`)).toEqual(['opus/high', 'haiku/low'])
+  expect(seen.agent.map(a => a.subagent_type)).toEqual(['oh-my-claudecode:executor', 'oh-my-claudecode:writer'])
 
   for (const surface of ['terminal', 'desktop'] as const) {
     const ui = await $.ui.mount({ ...PANE, surface })

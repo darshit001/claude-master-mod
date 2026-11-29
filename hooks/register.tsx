@@ -4,15 +4,16 @@ import type { EngineInterface, Register } from 'claude-code'
 import type { Run } from '../types'
 import { band, panel } from './draw'
 import {
-  ROUTE, applyCosts, applyPlan, approve, findTask, finish, isLive, isMoving, newRun, onReport, onSpawn, onTool,
-  onVerdict, parseName, stop, taskOfAgent, type PlanItem, type Verdict,
+  AGENT_TYPE, REVIEWER_TYPE, ROUTE, applyCosts, applyPlan, approve, findTask, finish, isLive, isMoving, isReviewerDesc,
+  newRun, onReport, onReviewerReport, onReviewerSpawn, onSpawn, onTool, onVerdict, parseName, reviewerTarget, stop,
+  taskOfAgent, taskOfReviewer, type PlanItem, type Verdict,
 } from './logic'
 import { protocol } from './protocol'
 
 const PANE = 'master'
 const TITLE = 'Master'
 // Change the tag when Run's fields change: an older stored run is then dropped.
-const runAtom = atom({ plugin: 'master', key: 'run' } as const, null, { shape: 'run-2' })
+const runAtom = atom({ plugin: 'master', key: 'run' } as const, null, { shape: 'run-3' })
 const tickAtom = atom({ plugin: 'master', key: 'tick' } as const, 0)
 
 const TOOL = { plan: 'mcp__master__plan', review: 'mcp__master__review', finish: 'mcp__master__finish' } as const
@@ -58,10 +59,11 @@ export const register: Register = on => {
               properties: {
                 name: { type: 'string', description: 'Unique short agent name, such as Nova' },
                 title: { type: 'string', description: 'A few words: what the task is' },
+                kind: { type: 'string', enum: ['code', 'ui', 'test', 'docs', 'research'], description: 'What the task is, which picks the agent type' },
                 priority: { type: 'string', enum: ['P1', 'P2', 'P3'] },
                 complexity: { type: 'string', enum: ['high', 'medium', 'low'] },
               },
-              required: ['name', 'title', 'priority', 'complexity'],
+              required: ['name', 'title', 'kind', 'priority', 'complexity'],
             },
           },
         },
@@ -145,24 +147,36 @@ export const register: Register = on => {
     return { sections: [...out.sections, { id: 'master:protocol', text: protocol(run), scope: 'session' as const }] }
   })
 
-  /* ---------- agents: hold them until go, set model and effort ---------- */
+  /* ---------- agents: hold them until go, set model, effort and agent type ---------- */
   on('tool.call', { tool: 'Agent' }, async ($, e, next) => {
     const run = await read($, runAtom)
     if (!isLive(run) || e.agentId) return next(e)
-    const parsed = parseName(String(e.description ?? ''))
+    const desc = String(e.description ?? '')
+    // A dedicated reviewer: the mod runs it as the code-reviewer agent on Opus.
+    if (isReviewerDesc(desc)) return next({ ...e, model: 'opus', effort: 'high', subagent_type: REVIEWER_TYPE })
+    const parsed = parseName(desc)
     if (!parsed) return next(e)
     if (run.phase === 'awaiting') {
       return { deny: 'Master: the plan is waiting for the person. Wait until they type go.' }
     }
     const task = findTask(run, parsed.name)
-    const level = task?.complexity ?? (parsed.name.toLowerCase() === 'atlas' ? 'high' : undefined)
+    const isAtlas = parsed.name.toLowerCase() === 'atlas'
+    const level = task?.complexity ?? (isAtlas ? 'high' : undefined)
     if (!level) return next(e)
-    return next({ ...e, model: ROUTE[level].model, effort: ROUTE[level].effort })
+    const kind = task?.kind ?? (isAtlas ? 'plan' : 'code')
+    return next({ ...e, model: ROUTE[level].model, effort: ROUTE[level].effort, subagent_type: AGENT_TYPE[kind] })
   }).catch(($, e, next) => next(e))
 
   on('agent.spawn', async ($, e, next) => {
     const run = await read($, runAtom)
-    if (!isLive(run) || e.parentAgentId || !parseName(e.description)) return next(e)
+    if (!isLive(run) || e.parentAgentId) return next(e)
+    const target = reviewerTarget(e.description)
+    if (target) {
+      const res = await next({ ...e, model: 'opus' })
+      if (!res.deny) await change($, (r, now) => onReviewerSpawn(r, target, res.agentId ?? null, now))
+      return res
+    }
+    if (!parseName(e.description)) return next(e)
     const task = findTask(run, parseName(e.description)!.name)
     const res = await next(task ? { ...e, model: ROUTE[task.complexity].model } : e)
     if (!res.deny) await change($, (r, now) => onSpawn(r, e.description, e.prompt, res.agentId ?? null, now))
@@ -171,7 +185,8 @@ export const register: Register = on => {
 
   on('agent.report', async ($, e, next) => {
     const run = await read($, runAtom)
-    if (run && taskOfAgent(run, e.agentId)) await change($, (r, now) => onReport(r, e.agentId, e.status, now))
+    if (run && taskOfReviewer(run, e.agentId)) await change($, (r, now) => onReviewerReport(r, e.agentId, now))
+    else if (run && taskOfAgent(run, e.agentId)) await change($, (r, now) => onReport(r, e.agentId, e.status, now))
     return next(e)
   })
 

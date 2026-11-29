@@ -1,6 +1,8 @@
 export type Model = 'opus' | 'sonnet' | 'haiku'
 export type Level = 'high' | 'medium' | 'low'
 export type Priority = 'P1' | 'P2' | 'P3'
+/** What a task is, which picks its oh-my-claudecode agent type. `plan` is Atlas only. */
+export type Kind = 'code' | 'ui' | 'test' | 'docs' | 'research' | 'plan'
 /** wait: planned, not started. run: working. review: reported, Master checks it.
  *  fix: sent back (waiting for or running its next try). done: approved. fail: gave up. */
 export type TaskStatus = 'wait' | 'run' | 'review' | 'fix' | 'done' | 'fail'
@@ -9,6 +11,8 @@ export type PulseKind = 'out' | 'back' | 'sendback' | 'ok'
 export type Task = {
   name: string
   title: string
+  /** What kind of work it is; the mod spawns the matching agent type. */
+  kind: Kind
   priority: Priority
   complexity: Level
   model: Model
@@ -24,6 +28,10 @@ export type Task = {
   agentId: string | null
   /** Every agent run this task had, one per try: its cost is theirs summed. */
   agentIds: string[]
+  /** The code-reviewer agent currently on this task, if any. */
+  reviewId: string | null
+  /** Every reviewer run this task had: their cost is summed too. */
+  reviewIds: string[]
   startedAt: number | null
   endedAt: number | null
   pulse: { at: number; kind: PulseKind } | null

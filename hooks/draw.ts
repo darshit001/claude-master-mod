@@ -1,6 +1,6 @@
 // The panel's drawing as rows of colored text: the command tree, the agent rows, the band.
 import type { Run, Task } from '../types'
-import { masterCost, masterStatus, money, taskCost, totalCost } from './logic'
+import { KIND_LABEL, masterCost, masterStatus, money, reviewCost, taskCost, totalCost } from './logic'
 
 export type Seg = readonly [text: string, color?: string, bold?: boolean]
 export type Line = readonly Seg[]
@@ -158,7 +158,7 @@ export function map(run: Run, now: number, cols: number, motion = true): Line[] 
 /* ---------- the agent rows ---------- */
 export function tree(run: Run, now: number, cols: number): Line[] {
   const out: Line[] = []
-  const taskW = Math.max(8, Math.min(16, cols - 40))
+  const taskW = Math.max(6, Math.min(14, cols - 46))
   run.tasks.forEach(t => {
     const nameColor = flashing(t, now) ? C.fix : t.status === 'wait' ? C.dim : modelColor(t)
     const dur = t.status === 'done' && t.startedAt !== null && t.endedAt !== null ? fmt(t.endedAt - t.startedAt).padStart(7) : ''
@@ -167,6 +167,7 @@ export function tree(run: Run, now: number, cols: number): Line[] {
       [stateEmoji(t) + ' '],
       [pad(t.name, 6), nameColor, isWorking(t)],
       [pad(MODEL_NAME[t.model], 7), modelColor(t)],
+      [pad(KIND_LABEL[t.kind], 8), C.dim],
       [pad(t.title, taskW), t.status === 'wait' ? C.dim : C.text],
       [pad(t.agentIds.length ? money(usd) : '', 7), C.cost],
       t.status === 'done' ? [dur, C.dim] : ['  ' + t.priority, C.dim],
@@ -176,7 +177,10 @@ export function tree(run: Run, now: number, cols: number): Line[] {
       out.push([['   📄 ', C.dim], [pad(tail(what, Math.max(6, cols - 26)), Math.max(6, cols - 26)), C.text],
         ...(t.adds || t.dels ? [['+' + t.adds, C.add] as Seg, [' '] as Seg, ['−' + t.dels, C.del] as Seg] : [])])
     }
-    if (t.status === 'review') out.push([['   🔍 ', C.dim], ['Master is checking', C.rev]])
+    if (t.reviewId) {
+      const rc = reviewCost(run, t)
+      out.push([['   🔍 ', C.dim], ['code-reviewer checking', C.rev], [rc ? '  ' + money(rc) : '', C.cost]])
+    } else if (t.status === 'review') out.push([['   🔍 ', C.dim], ['Master is checking', C.rev]])
     if ((t.status === 'fix' || t.status === 'fail') && t.note)
       out.push([['   ' + (t.status === 'fail' ? STATE.fail : STATE.fix) + ' ', C.dim], [t.status === 'fail' ? `gave up after ${t.tries}: ` : `sent back, try ${t.tries}/3: `, t.status === 'fail' ? C.fail : C.fix], [t.note, C.text]])
     if (t.status === 'done' && t.tries > 1) out.push([['      ', C.dim], [`fixed on try ${t.tries}`, C.dim]])
