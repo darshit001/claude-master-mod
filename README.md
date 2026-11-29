@@ -2,9 +2,9 @@
 
 Type `/master <task>`. Master plans the task, hands each part to its own named agent, reviews the work, and reports back. A live panel beside the chat shows it all as it happens.
 
-![The Master panel beside the chat: a braille map of Master and its agents, a tree with each agent's live cost, model and current file, and Master's latest updates](docs/panel.png)
+![Master running in the terminal: the conversation on the left, and on the right a live panel where Master is crowned at the top with each agent a robot on its own branch, showing names, live cost, model and current file, with Master's updates below](docs/demo.gif)
 
-<sub>Mid-run: Master has just sent Echo back to add a missing auth check, while Pixel is still working. Open `mockups/panel-final.html` in a browser to watch a whole run play.</sub>
+<sub>A whole run in miniature: Master plans, waits for <code>go</code>, hands each task to a named agent, sends Echo back to add a missing auth check, then finishes. Open <code>mockups/panel-emoji.html</code> in a browser to watch it full size.</sub>
 
 ## How a run goes
 
@@ -28,11 +28,11 @@ Type `/master <task>`. Master plans the task, hands each part to its own named a
 
 ## The panel
 
-- **The map at the top** is drawn in braille dots:
-  - **Master's ring:** small dots circle it while it plans, it beats while it reviews, and it fills in when the run is done.
-  - **Each agent's ring:** empty while waiting, beating in its model's color while working, solid once approved, amber when sent back.
-  - **Dots on the lines:** they fly down when Master hands out a task, and up when an agent reports.
-- **The tree below** lists each agent: its task, model, effort and priority, what it's editing right now with `+added −removed` lines, and any send-back note.
+- **The tree at the top:** Master wears the crown `👑`, and each agent hangs below it as a robot `🤖` on its own branch.
+  - **Master:** `🧠` while it plans, `✋` while it waits for your `go`, `🔍` while it reviews, `🏁` when the run is done.
+  - **Each agent:** `⏳` waiting, `⚡` working, `🔍` under review, `🔁` sent back, `✅` approved, `❌` failed — the name in its model's color.
+  - **The task slides down the branch:** `📨` when Master hands it out, `📦` when the agent reports back, `🔁` when it's sent back to be fixed.
+- **The agent rows below** list each agent: its task, the model spelled out (Opus, Sonnet, Haiku), live cost and priority, what it's editing right now with `+added −removed` lines, and any send-back note.
 - **Live cost** in US dollars, refreshed every 2 seconds: next to each agent's name (all of its tries added together), next to Master (its own share), and the run's total in the header and the band. These are Claude Code's own estimates, as `/cost` shows them, not your bill.
 - **Master's latest updates** sit at the bottom.
 
